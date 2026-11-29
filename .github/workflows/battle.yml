@@ -1,0 +1,82 @@
+# 対戦の CI。投稿の PR ごとに、投稿を確かめてから総当たりで打たせ、結果を成果物にする。
+#
+# 投稿の Verilog は信用できないコードなので、このワークフローには書き込み権限も secret も渡さない。
+# pull_request_target は使わない。結果を PR に書くのは、別のワークフロー (publish.yml) がする。
+name: battle
+
+on:
+  pull_request:
+    paths:
+      - "entries/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: battle-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  battle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # PR を出した人の GitHub ID。scripts/ はこれを ME として使う
+      ME: ${{ github.event.pull_request.user.login }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: 道具を入れる
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y verilator yosys
+
+      - name: 変えたファイルが entries/<ID>/ の中だけか
+        run: git diff --name-only "$BASE_SHA...$HEAD_SHA" | python3 -m league.entries changed-paths "$ME"
+
+      - name: 設定を確かめる
+        run: python3 -m league.entries check "$ME"
+
+      - name: lint
+        run: scripts/lint.sh
+
+      - name: Tang Nano 9K に載るか
+        run: scripts/synth.sh
+
+      - name: 全員の対戦に出す CPU をプログラムにする
+        run: |
+          mapfile -t all < <(python3 -m league.entries all-active)
+          for name in "${all[@]}"; do
+            BUILD_ID="${name%%/*}" scripts/build.sh "${name#*/}"
+          done
+
+      - name: 総当たり
+        run: |
+          mapfile -t cpus < <(python3 -m league.entries active "$ME")
+          if ((${#cpus[@]} == 0)); then
+            echo "entries/$ME/league.toml に active = true の CPU がない" >&2
+            exit 1
+          fi
+          challengers=()
+          for cpu in "${cpus[@]}"; do
+            challengers+=(--challenger "$ME/$cpu")
+          done
+          mkdir -p results
+          python3 -m league.run "${challengers[@]}" --all-opponents --output results/results.json
+          printf '%s\n' "$PR_NUMBER" > results/pr-number.txt
+
+      - name: 結果の表
+        run: python3 -m league.results markdown results/results.json >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: battle-results
+          path: results/
+          retention-days: 7
+          if-no-files-found: error
