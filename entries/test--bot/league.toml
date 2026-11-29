@@ -1,0 +1,5 @@
+# 試験用の相手。GitHub の ID には連続したハイフンが使えないので、test--bot という参加者は現れない。
+# 管理者が置き、Verilog どうしの対戦を試すために使う。
+
+[cpus.highest]
+active = true
