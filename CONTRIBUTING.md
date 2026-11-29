@@ -28,7 +28,7 @@ entries/<GitHub ID>/
     └── src/*.v       Verilog のソース
 ```
 
-`scripts/new-entry.sh` で作ると、見本の CPU ([examples/01-sample/](examples/01-sample/)) が `sample` として入る。
+`scripts/new-entry.sh` で作ると、見本の CPU ([examples/01-verilog-legal-min/](examples/01-verilog-legal-min/)) が `sample` として入る。
 
 ### 対戦に出す CPU
 

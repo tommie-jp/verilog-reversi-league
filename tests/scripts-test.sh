@@ -145,6 +145,40 @@ else
     echo "skip - darkriscv: riscv64-unknown-elf-gcc が無いので、rom.v の作り直しは確かめない"
 fi
 
+# 見本の 03-greedy (返る石が一番多い手を打つ CPU)
+expect_success "new-cpu: 見本の 03-greedy から作る" scripts/new-cpu.sh --example 03-greedy g3
+expect_success "greedy: lint に通る" scripts/lint.sh g3
+expect_success "greedy: 収まる" scripts/synth.sh g3
+expect_success "greedy: 参考の相手と打つ" scripts/match.sh -o ref/greedy -o ref/random g3
+# 打った手が、参考の相手 ref/greedy の選び方と同じか
+same_as_ref_greedy() {
+    python3 - "build/$ME/match.json" "$ME/g3" <<'EOF'
+import json
+import sys
+
+from league.board import BLACK, WHITE, Board, bits_to_indices, other, parse_square
+from league.opponents.greedy_player import choose
+
+with open(sys.argv[1], encoding="utf-8") as f:
+    games = json.load(f)["games"]
+checked = 0
+for game in games:
+    mine = BLACK if game["black"] == sys.argv[2] else WHITE
+    board, color = Board.initial(), BLACK
+    for move in game["moves"]:
+        if move != "pass":
+            index = parse_square(move)
+            if color == mine:
+                if index != choose(board, color, bits_to_indices(board.moves(color))):
+                    sys.exit(1)
+                checked += 1
+            board = board.play(color, index)
+        color = other(color)
+sys.exit(0 if checked > 0 else 1)
+EOF
+}
+expect_true "greedy: 参考の相手 ref/greedy と同じ手を選ぶ" same_as_ref_greedy
+
 # match.sh: 何も答えない CPU は時間切れで負ける
 cat >"$src" <<'EOF'
 `default_nettype none

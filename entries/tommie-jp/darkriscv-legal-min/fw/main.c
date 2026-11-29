@@ -3,7 +3,7 @@
 //
 // マスの番号は row * 8 + col (a1 = 0, h1 = 7, a8 = 56, h8 = 63)。
 //
-// RUP の行のうち、次に答える (examples/01-sample と同じ)。
+// RUP の行のうち、次に答える (examples/01-verilog-legal-min と同じ)。
 //   SB・SW         対局の始まり (SB なら最初の手を打つ)
 //   MOxy・PA       相手の手・パス。自分の手を打つ (打てなければ PA)
 //   PI・VE・CA     +PI・+VE02darkriscv-legal-min・+CA ... を返す
