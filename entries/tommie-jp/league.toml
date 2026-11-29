@@ -2,5 +2,8 @@
 # active = true の CPU だけが対戦する。true にできるのは 3 つまで。
 # 4 つ目を出したいときは、どれか 1 つを active = false にする (ディレクトリは消さなくてよい)。
 
-[cpus.sample]
+[cpus.01-verilog-legal-min]
+active = true
+
+[cpus.02-darkriscv-legal-min]
 active = true
