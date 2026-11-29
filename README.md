@@ -11,6 +11,9 @@ Verilog で書いたリバーシの CPU どうしを、GitHub Actions の中の�
    審判と CPU は [RUP (リバーシ UART プロトコル)](https://github.com/tommie-jp/reversi-uart-protocol) で話す。
 3. 勝敗は自動で記録され、順位表になる。
 
+審判から見た参加者は「標準入出力で RUP を話すプログラム」なので、Python や C で書いたプログラムも同じ口で対局できる。
+これらは順位を付けない参考の相手として、強さの目安に並べる。
+
 同じソースを Tang Nano 9K に書き込めば、実機でも同じように動く。
 
 ## 決まり (予定)
