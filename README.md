@@ -29,4 +29,4 @@ Verilog で書いたリバーシの CPU どうしを、GitHub Actions の中の�
 
 ## ライセンス
 
-未定。
+[MIT](LICENSE)
