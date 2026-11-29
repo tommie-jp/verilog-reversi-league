@@ -1,4 +1,4 @@
-# 01-verilog-legal-min (見本の CPU)
+# sample (見本の CPU)
 
 合法手のうち、マスの番号が一番小さい手を打つ。マスの番号は `row * 8 + col` で、a1 = 0、h1 = 7、h8 = 63。
 
