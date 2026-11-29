@@ -71,6 +71,22 @@ list_sources() {
     printf '%s\n' "$files"
 }
 
+# 本家を指す git のリモートの名前を表示する。
+#   fork から参加する人は upstream (① で足す)。本家を直接 clone した管理者は origin。
+upstream_remote() {
+    if git remote get-url upstream >/dev/null 2>&1; then
+        echo upstream
+        return
+    fi
+    local origin_url
+    origin_url=$(git remote get-url origin 2>/dev/null || true)
+    if [[ "$origin_url" =~ github\.com[:/]${UPSTREAM_REPO}(\.git)?$ ]]; then
+        echo origin
+        return
+    fi
+    die "本家のリモート (upstream) がありません。git remote add upstream https://github.com/$UPSTREAM_REPO.git を打ってください"
+}
+
 # 本家への PR の番号を表示する。無ければ何も表示しない。
 find_pr_number() {
     local id="$1" state="$2"

@@ -3,6 +3,7 @@
 #   1. scripts/check.sh で、対戦に出す CPU を全部確かめる
 #   2. entries/<ID>/ だけをコミットする
 #   3. 本家の main と比べて、entries/<ID>/ の外を変えていないかを確かめる
+#      本家は upstream。無ければ、本家を直接 clone した場合として origin を使う
 #   4. 自分の fork (origin) に push する
 #   5. PR がまだ無ければ出す。あれば push だけで CI がもう一度動く
 #
@@ -44,9 +45,10 @@ else
 fi
 
 echo "== $dir の外を変えていないか"
-git fetch --quiet upstream main ||
-    die "本家 (upstream) を取れません。git remote -v で upstream があるか確かめてください"
-outside=$(git diff --name-only upstream/main...HEAD | grep -v "^$dir/" || true)
+remote=$(upstream_remote)
+git fetch --quiet "$remote" main ||
+    die "本家 ($remote) の main を取れません。git remote -v で確かめてください"
+outside=$(git diff --name-only "$remote/main...HEAD" | grep -v "^$dir/" || true)
 if [[ -n "$outside" ]]; then
     echo "$outside" >&2
     die "上のファイルは $dir の外です。投稿では変えられません"
