@@ -1,0 +1,125 @@
+"""総当たり。挑戦する CPU を、相手の全員と、黒と白を入れ替えて 2 局ずつ打たせる。
+
+参加者の CPU は、scripts/build.sh で作った Verilator のプログラム
+(<build>/<ID>/<CPU 名>/Vreversi_top) を使う。参考の相手は Python のプログラム。
+同じ参加者の CPU どうしは打たせない。
+
+使い方:
+    python3 -m league.run --challenger alice/sample [--challenger alice/v2] \\
+        [--opponent bob/fast ...] [--opponent ref/random ...] [--all-opponents] \\
+        [--build build] [--max-clocks N] [--output results.json]
+--opponent を省くと、参考の相手の全員と打つ。--all-opponents なら、ほかの参加者の対戦に出す CPU とも打つ。
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+from league.entries import all_active_cpus
+from league.opponents import REFERENCE_OPPONENTS
+from league.referee import GameResult, play_game
+from league.results import MAX_DETAIL_CHARS
+
+REFERENCE_PREFIX = "ref/"
+DEFAULT_MAX_CLOCKS = 27_000_000  # 1 手 1 秒 (27 MHz)
+
+
+@dataclass(frozen=True)
+class Contestant:
+    name: str
+    kind: str  # "hdl" / "reference"
+    command: list[str]
+
+
+def hdl_contestant(name: str, build: Path, max_clocks: int) -> Contestant:
+    binary = build / name / "Vreversi_top"
+    if not binary.is_file():
+        raise SystemExit(f"エラー: {binary} がありません。scripts/build.sh で作ってください")
+    return Contestant(name, "hdl", [str(binary), "--max-clocks", str(max_clocks)])
+
+
+def reference_contestant(name: str) -> Contestant:
+    key = name.removeprefix(REFERENCE_PREFIX)
+    if key not in REFERENCE_OPPONENTS:
+        raise SystemExit(f"エラー: 参考の相手 {name} はありません ({', '.join(REFERENCE_OPPONENTS)})")
+    return Contestant(name, "reference", REFERENCE_OPPONENTS[key])
+
+
+def contestant(name: str, build: Path, max_clocks: int) -> Contestant:
+    if name.startswith(REFERENCE_PREFIX):
+        return reference_contestant(name)
+    return hdl_contestant(name, build, max_clocks)
+
+
+def owner(name: str) -> str:
+    return name.split("/", 1)[0]
+
+
+def printable(text: str) -> str:
+    """CPU が送った行が入ることがあるので、表示できない文字を ? にする。"""
+    return "".join(ch if ch.isprintable() else "?" for ch in text)
+
+
+def game_record(result: GameResult) -> dict[str, object]:
+    return {
+        "black": result.black,
+        "white": result.white,
+        "winner": result.winner,
+        "reason": result.reason,
+        "detail": printable(result.detail)[:MAX_DETAIL_CHARS],
+        "black_discs": result.black_discs,
+        "white_discs": result.white_discs,
+        "plies": len(result.moves),
+    }
+
+
+def run_league(challengers: list[Contestant], opponents: list[Contestant]) -> dict[str, object]:
+    games = []
+    for challenger in challengers:
+        for opponent in opponents:
+            if owner(opponent.name) == owner(challenger.name):
+                continue
+            for black, white in ((challenger, opponent), (opponent, challenger)):
+                result = play_game(black.command, white.command, black.name, white.name)
+                print(
+                    f"{black.name} (黒) {result.black_discs}-{result.white_discs} {white.name} (白): "
+                    f"{result.winner} {result.reason} {result.detail}",
+                    file=sys.stderr,
+                )
+                games.append(game_record(result))
+    everyone = {c.name: c.kind for c in challengers + opponents}
+    return {"version": 1, "challengers": [c.name for c in challengers], "players": everyone, "games": games}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="挑戦する CPU を総当たりで打たせる")
+    parser.add_argument("--challenger", action="append", required=True, help="<ID>/<CPU 名>")
+    parser.add_argument("--opponent", action="append", default=[], help="<ID>/<CPU 名> か ref/<名前>")
+    parser.add_argument("--all-opponents", action="store_true", help="ほかの参加者の対戦に出す CPU 全員とも打つ")
+    parser.add_argument("--build", type=Path, default=Path("build"))
+    parser.add_argument("--max-clocks", type=int, default=DEFAULT_MAX_CLOCKS)
+    parser.add_argument("--output", type=Path)
+    args = parser.parse_args()
+
+    challengers = [hdl_contestant(name, args.build, args.max_clocks) for name in args.challenger]
+    names = list(args.opponent) or [REFERENCE_PREFIX + key for key in REFERENCE_OPPONENTS]
+    if args.all_opponents:
+        names += [REFERENCE_PREFIX + key for key in REFERENCE_OPPONENTS]
+        names += [cpu.full_name for cpu in all_active_cpus()]
+    unique = list(dict.fromkeys(name for name in names if name not in args.challenger))
+    opponents = [contestant(name, args.build, args.max_clocks) for name in unique]
+
+    results = run_league(challengers, opponents)
+    text = json.dumps(results, ensure_ascii=False, indent=2) + "\n"
+    if args.output:
+        args.output.write_text(text, encoding="utf-8")
+    else:
+        sys.stdout.write(text)
+
+
+if __name__ == "__main__":
+    main()

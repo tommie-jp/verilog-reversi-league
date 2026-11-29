@@ -1,0 +1,77 @@
+"""league.results (結果の JSON の検証と表) の試験。"""
+
+import copy
+import unittest
+
+from league.results import ResultsError, render_markdown, standings, validate
+
+GOOD = {
+    "version": 1,
+    "challengers": ["alice/sample"],
+    "players": {"alice/sample": "hdl", "ref/random": "reference"},
+    "games": [
+        {
+            "black": "alice/sample",
+            "white": "ref/random",
+            "winner": "black",
+            "reason": "normal",
+            "detail": "",
+            "black_discs": 40,
+            "white_discs": 24,
+            "plies": 60,
+        },
+        {
+            "black": "ref/random",
+            "white": "alice/sample",
+            "winner": "black",
+            "reason": "timeout",
+            "detail": "alice/sample が答えない",
+            "black_discs": 3,
+            "white_discs": 2,
+            "plies": 1,
+        },
+    ],
+}
+
+
+def broken(change) -> dict:
+    data = copy.deepcopy(GOOD)
+    change(data)
+    return data
+
+
+class ResultsTest(unittest.TestCase):
+    def test_good_results_pass(self) -> None:
+        self.assertEqual(validate(copy.deepcopy(GOOD)), GOOD)
+
+    def test_bad_results_are_rejected(self) -> None:
+        cases = {
+            "余分な項目": lambda d: d.update(extra=1),
+            "名前の形": lambda d: d["players"].update({"<script>/x": "hdl"}),
+            "知らない挑戦者": lambda d: d["challengers"].append("bob/x"),
+            "知らない理由": lambda d: d["games"][0].update(reason="cheat"),
+            "石の数": lambda d: d["games"][0].update(black_discs=65),
+            "石の合計": lambda d: d["games"][0].update(black_discs=40, white_discs=40),
+            "真偽値の石": lambda d: d["games"][0].update(black_discs=True),
+            "制御文字": lambda d: d["games"][0].update(detail="a\x1b[31m"),
+            "長い detail": lambda d: d["games"][0].update(detail="x" * 500),
+            "知らないプレイヤー": lambda d: d["games"][0].update(white="bob/x"),
+        }
+        for name, change in cases.items():
+            with self.subTest(name=name), self.assertRaises(ResultsError):
+                validate(broken(change))
+
+    def test_standings(self) -> None:
+        total = standings(GOOD, "alice/sample")
+        self.assertEqual(total, {"games": 2, "wins": 1, "losses": 1, "draws": 0, "disc_diff": 16 - 1})
+
+    def test_markdown_escapes_details(self) -> None:
+        data = broken(lambda d: d["games"][1].update(detail="| <b>x</b> `y`"))
+        text = render_markdown(validate(data))
+        self.assertIn("\\| \\<b\\>x\\</b\\> \\`y\\`", text)
+        self.assertIn("### alice/sample", text)
+        self.assertIn("2 局: 1 勝 1 敗 0 分", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

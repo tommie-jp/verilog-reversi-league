@@ -1,0 +1,160 @@
+"""投稿の置き場所と設定ファイル (entries/<ID>/league.toml) を扱う。
+
+置き場所の形:
+    entries/<GitHub ID>/
+    ├── league.toml          どの CPU を対戦に出すか
+    └── <CPU 名>/
+        ├── README.md
+        └── src/*.v
+
+league.toml の形:
+    [cpus.<CPU 名>]
+    active = true            # true なら対戦に出す。true にできるのは MAX_ACTIVE_CPUS 個まで
+
+使い方:
+    python3 -m league.entries check <ID>            設定を確かめる
+    python3 -m league.entries active <ID>           対戦に出す CPU の名前を 1 行に 1 つ出す
+    python3 -m league.entries all-active            全員の対戦に出す CPU を <ID>/<CPU 名> で出す
+    python3 -m league.entries changed-paths <ID>    標準入力のパスが entries/<ID>/ の中だけかを確かめる
+"""
+
+from __future__ import annotations
+
+import re
+import sys
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path
+
+ENTRIES_DIR = Path("entries")
+CONFIG_NAME = "league.toml"
+MAX_ACTIVE_CPUS = 3
+
+ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,38}$")
+CPU_NAME_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
+
+
+class EntryError(Exception):
+    """設定や置き場所の誤り。参加者に見せる文を持つ。"""
+
+
+@dataclass(frozen=True)
+class Cpu:
+    owner: str
+    name: str
+    active: bool
+
+    @property
+    def full_name(self) -> str:
+        return f"{self.owner}/{self.name}"
+
+    def directory(self, root: Path = Path(".")) -> Path:
+        return root / ENTRIES_DIR / self.owner / self.name
+
+    def sources(self, root: Path = Path(".")) -> list[Path]:
+        return sorted((self.directory(root) / "src").glob("*.v"))
+
+
+def check_id(owner: str) -> None:
+    if not ID_PATTERN.match(owner):
+        raise EntryError(f"GitHub ID の形ではありません: {owner}")
+
+
+def load_cpus(owner: str, root: Path = Path(".")) -> list[Cpu]:
+    """entries/<owner>/league.toml を読み、確かめてから CPU の並びを返す。"""
+    check_id(owner)
+    config_path = root / ENTRIES_DIR / owner / CONFIG_NAME
+    if not config_path.is_file():
+        raise EntryError(f"{config_path} がありません。scripts/new-entry.sh で作ってください")
+    try:
+        config = tomllib.loads(config_path.read_text(encoding="utf-8"))
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as error:
+        raise EntryError(f"{config_path} を読めません: {error}") from error
+
+    unknown = set(config) - {"cpus"}
+    if unknown:
+        raise EntryError(f"{config_path} に知らない項目があります: {', '.join(sorted(unknown))}")
+    table = config.get("cpus", {})
+    if not isinstance(table, dict) or not table:
+        raise EntryError(f"{config_path} に [cpus.<CPU 名>] が 1 つもありません")
+
+    cpus = [_parse_cpu(owner, name, value, config_path) for name, value in table.items()]
+    for cpu in cpus:
+        if not cpu.sources(root):
+            raise EntryError(f"{cpu.directory(root)}/src/ に .v のファイルがありません")
+    active = [cpu.name for cpu in cpus if cpu.active]
+    if len(active) > MAX_ACTIVE_CPUS:
+        raise EntryError(
+            f"active = true の CPU が {len(active)} 個あります ({', '.join(active)})。"
+            f"{MAX_ACTIVE_CPUS} 個までにして、残りは active = false にしてください"
+        )
+    return cpus
+
+
+def _parse_cpu(owner: str, name: str, value: object, config_path: Path) -> Cpu:
+    if not CPU_NAME_PATTERN.match(name):
+        raise EntryError(
+            f"{config_path} の CPU 名「{name}」は使えません。英小文字・数字・- と _ で、32 文字までにしてください"
+        )
+    if not isinstance(value, dict) or set(value) != {"active"} or not isinstance(value["active"], bool):
+        raise EntryError(f"{config_path} の [cpus.{name}] には active = true か false の 1 行だけを書いてください")
+    return Cpu(owner=owner, name=name, active=value["active"])
+
+
+def active_cpus(owner: str, root: Path = Path(".")) -> list[Cpu]:
+    return [cpu for cpu in load_cpus(owner, root) if cpu.active]
+
+
+def all_active_cpus(root: Path = Path(".")) -> list[Cpu]:
+    """entries/ の下の全員の、対戦に出す CPU。設定が壊れている人は飛ばして、標準エラーに出す。"""
+    cpus: list[Cpu] = []
+    base = root / ENTRIES_DIR
+    if not base.is_dir():
+        return cpus
+    for owner_dir in sorted(p for p in base.iterdir() if p.is_dir()):
+        try:
+            cpus.extend(active_cpus(owner_dir.name, root))
+        except EntryError as error:
+            print(f"飛ばす: {error}", file=sys.stderr)
+    return cpus
+
+
+def check_changed_paths(owner: str, paths: list[str]) -> list[str]:
+    """entries/<owner>/ の外のパスを返す。"""
+    check_id(owner)
+    prefix = f"{ENTRIES_DIR}/{owner}/"
+    return [path for path in paths if path and not path.startswith(prefix)]
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) < 1:
+        print(__doc__, file=sys.stderr)
+        return 64
+    command, args = argv[0], argv[1:]
+    try:
+        if command == "check" and len(args) == 1:
+            cpus = load_cpus(args[0])
+            for cpu in cpus:
+                print(f"{cpu.name}: {'対戦に出す' if cpu.active else '出さない'}")
+        elif command == "active" and len(args) == 1:
+            for cpu in active_cpus(args[0]):
+                print(cpu.name)
+        elif command == "all-active" and not args:
+            for cpu in all_active_cpus():
+                print(cpu.full_name)
+        elif command == "changed-paths" and len(args) == 1:
+            outside = check_changed_paths(args[0], [line.strip() for line in sys.stdin])
+            if outside:
+                print("\n".join(outside), file=sys.stderr)
+                raise EntryError(f"上のファイルは entries/{args[0]}/ の外です。投稿では変えられません")
+        else:
+            print(__doc__, file=sys.stderr)
+            return 64
+    except EntryError as error:
+        print(f"エラー: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
