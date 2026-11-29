@@ -4,6 +4,7 @@
 #   - 道具は docker/Dockerfile (Ubuntu 26.04 の apt) で入れる。最初の 1 回はイメージを作るので数分かかる
 #   - コンテナにはネットワークを渡さない。リポジトリだけを見せ、自分のユーザーの権限で動かす
 #   - 作ったプログラムは build-ci-env/ に置く (手元で作った build/ と混ぜない)
+#   - 最初に道具の版を表示し、CI の版の記録 (docker/ci-versions.txt) と違えば警告を出す
 #
 # 使い方: scripts/in-ci-env.sh [コマンド [引数...]]
 #   コマンドを省くと scripts/check.sh を実行する。
@@ -32,4 +33,4 @@ docker run --rm --init --network none \
     --user "$(id -u):$(id -g)" \
     --env ME="$id" --env HOME=/tmp --env BUILD_DIR="$CI_BUILD_DIR" \
     --volume "$PWD:/work" --workdir /work \
-    "$IMAGE" bash -c 'scripts/versions.sh && echo && exec "$@"' bash "$@"
+    "$IMAGE" bash -c 'scripts/versions.sh --check && echo && exec "$@"' bash "$@"
