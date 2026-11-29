@@ -3,8 +3,8 @@
 RISC-V のコア [DarkRISC-V](https://github.com/darklife/darkriscv) を載せ、その上で C のプログラムを動かす。
 プログラムは、合法手のうちマスの番号が一番小さい手を打つ。マスの番号は `row * 8 + col` で、a1 = 0、h1 = 7、h8 = 63。
 
-選ぶ手は見本の `01-sample` と同じなので、同じ相手と打てば棋譜も同じになる。
-違うのは作り方で、`01-sample` は盤も探索も回路で書き、こちらは C で書いて gcc でコンパイルする。
+選ぶ手は見本の `01-verilog-legal-min` と同じなので、同じ相手と打てば棋譜も同じになる。
+違うのは作り方で、`01-verilog-legal-min` は盤も探索も回路で書き、こちらは C で書いて gcc でコンパイルする。
 
 - コアは RV32I (掛け算・割り算の命令なし)、パイプラインは 3 段
 - プログラムは 1,448 バイト。4 KB の ROM に入れ、変数とスタックは 1 KB の RAM に置く
@@ -20,7 +20,7 @@ RISC-V のコア [DarkRISC-V](https://github.com/darklife/darkriscv) を載せ�
 | `src/rom.v` | プログラムの入った ROM。`fw/` で `make` して作る。手では書き換えない |
 | `src/ram.v` | 変数とスタックを置く RAM |
 | `src/sync_fifo.v` | 受信したバイトをためる FIFO (32 バイト) |
-| `src/uart_rx.v`・`src/uart_tx.v` | UART の受信器と送信器 (`01-sample` と同じ) |
+| `src/uart_rx.v`・`src/uart_tx.v` | UART の受信器と送信器 (`01-verilog-legal-min` と同じ) |
 | `fw/main.c` | リバーシのプログラム。行の受け取り、盤、合法手の探索、行の送り出し |
 | `fw/start.S` | リセットのあと最初に動くところ。スタックと変数を用意して `main` を呼ぶ |
 | `fw/link.ld` | プログラムと変数を置くアドレス |

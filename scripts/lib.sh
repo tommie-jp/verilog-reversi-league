@@ -7,7 +7,7 @@
     readonly UPSTREAM_REPO="tommie-jp/verilog-reversi-league"
     readonly TOP_MODULE="reversi_top"
     readonly EXAMPLES_DIR="examples"
-    readonly SAMPLE_DIR="$EXAMPLES_DIR/01-sample"
+    readonly SAMPLE_DIR="$EXAMPLES_DIR/01-verilog-legal-min"
     readonly BUILD_DIR="build"
     readonly CPU_NAME_REGEX='^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$'
 }

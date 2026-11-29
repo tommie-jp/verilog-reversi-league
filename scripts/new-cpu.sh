@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 新しい CPU を entries/<ID>/<CPU 名>/ に作り、league.toml に足す。
-#   - 中身は、見本の CPU (examples/01-sample/) か、--from で選んだ自分の CPU か、
+#   - 中身は、見本の CPU (examples/01-verilog-legal-min/) か、--from で選んだ自分の CPU か、
 #     --example で選んだ見本 (examples/ の下のディレクトリの名前) を写したもの
 #   - 対戦に出す CPU が 3 つ未満なら active = true、3 つあれば active = false で足す
 #
