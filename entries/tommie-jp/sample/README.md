@@ -8,9 +8,9 @@
 
 | ファイル | すること |
 | --- | --- |
-| `src/reversi_top.v` | 行の受け取り、盤、合法手の探索、行の送り出し |
-| `src/uart_rx.v` | UART の受信器 (115200 bps、8N1) |
-| `src/uart_tx.v` | UART の送信器 (115200 bps、8N1) |
+| [src/reversi_top.v](src/reversi_top.v) | 行の受け取り、盤、合法手の探索、行の送り出し |
+| [src/uart_rx.v](src/uart_rx.v) | UART の受信器 (115200 bps、8N1) |
+| [src/uart_tx.v](src/uart_tx.v) | UART の送信器 (115200 bps、8N1) |
 
 強くするなら、`reversi_top.v` の中の、合法手 (`acc`) から 1 つ選ぶところ (`lowest_index(acc)`) を変えるのが手始めになる。
 
