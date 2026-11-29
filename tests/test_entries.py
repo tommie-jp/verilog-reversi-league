@@ -9,7 +9,7 @@ from league.entries import (
     EntryError,
     active_cpus,
     all_active_cpus,
-    check_changed_paths,
+    changed_entry,
     load_cpus,
 )
 
@@ -102,12 +102,39 @@ class EntriesTest(unittest.TestCase):
         self.write_config("bob", "broken")
         self.assertEqual([cpu.full_name for cpu in all_active_cpus(self.root)], ["alice/a"])
 
-    def test_changed_paths_outside_own_directory(self) -> None:
-        paths = ["entries/alice/a/src/x.v", "entries/bob/a/src/x.v", "scripts/lint.sh", "entries/alicex/y"]
-        self.assertEqual(
-            check_changed_paths("alice", paths), ["entries/bob/a/src/x.v", "scripts/lint.sh", "entries/alicex/y"]
-        )
+    def test_changed_entry_is_own_directory(self) -> None:
+        paths = ["entries/alice/league.toml", "entries/alice/a/src/x.v", ""]
+        self.assertEqual(changed_entry("alice", "admin", paths), "alice")
 
+    def test_changed_entry_outside_entries_is_rejected(self) -> None:
+        for path in ("scripts/lint.sh", "entries/league.toml", "entries/alicex/y"):
+            with self.subTest(path=path), self.assertRaisesRegex(EntryError, "entries/alice/ の外"):
+                changed_entry("alice", "admin", ["entries/alice/a/src/x.v", path])
+
+    def test_changed_entry_of_other_participant_is_rejected(self) -> None:
+        with self.assertRaisesRegex(EntryError, "entries/bob/a/src/x.v"):
+            changed_entry("alice", "admin", ["entries/bob/a/src/x.v"])
+
+    def test_repository_owner_can_change_admin_entry(self) -> None:
+        paths = ["entries/test--bot/highest/src/reversi_top.v"]
+        self.assertEqual(changed_entry("admin", "admin", paths), "test--bot")
+
+    def test_participant_cannot_change_admin_entry(self) -> None:
+        with self.assertRaisesRegex(EntryError, "リポジトリの持ち主"):
+            changed_entry("alice", "admin", ["entries/test--bot/highest/src/reversi_top.v"])
+
+    def test_repository_owner_cannot_change_participant_entry(self) -> None:
+        with self.assertRaisesRegex(EntryError, "entries/admin/ の外"):
+            changed_entry("admin", "admin", ["entries/bob/a/src/x.v"])
+
+    def test_changed_entry_must_be_one_directory(self) -> None:
+        paths = ["entries/admin/a/src/x.v", "entries/test--bot/highest/src/reversi_top.v"]
+        with self.assertRaisesRegex(EntryError, "1 つの PR で変えられる置き場所は 1 つ"):
+            changed_entry("admin", "admin", paths)
+
+    def test_changed_entry_needs_entries_change(self) -> None:
+        with self.assertRaisesRegex(EntryError, "entries/ の下を変えていません"):
+            changed_entry("alice", "admin", [""])
 
 if __name__ == "__main__":
     unittest.main()

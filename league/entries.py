@@ -15,7 +15,13 @@ league.toml の形:
     python3 -m league.entries check <ID>            設定を確かめる
     python3 -m league.entries active <ID>           対戦に出す CPU の名前を 1 行に 1 つ出す
     python3 -m league.entries all-active            全員の対戦に出す CPU を <ID>/<CPU 名> で出す
-    python3 -m league.entries changed-paths <ID>    標準入力のパスが entries/<ID>/ の中だけかを確かめる
+    python3 -m league.entries changed-entry <PR を出した人の ID> <リポジトリの持ち主>
+        標準入力のパス (PR が変えたファイル) から、変えた置き場所の ID を出す。変えてはいけなければ断る
+
+管理者の置き場所:
+    ID に ADMIN_ID_MARK (連続したハイフン) を含む置き場所 (entries/test--bot/ など) は、管理者が置く。
+    GitHub の ID には連続したハイフンが使えないので、参加者の置き場所とは重ならない。
+    リポジトリの持ち主の PR だけが変えられる。
 """
 
 from __future__ import annotations
@@ -34,6 +40,8 @@ ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}", re.ASCII)
 CPU_NAME_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,31}", re.ASCII)
 # 参考の相手 (ref/<名前>) と見分けがつかなくなるので、参加者の ID には使わせない
 RESERVED_IDS = frozenset({"ref"})
+# GitHub の ID には連続したハイフンが使えない。これを含む ID は、管理者が置く置き場所に使う
+ADMIN_ID_MARK = "--"
 
 
 class EntryError(Exception):
@@ -135,11 +143,43 @@ def all_active_cpus(root: Path = Path(".")) -> list[Cpu]:
     return cpus
 
 
-def check_changed_paths(owner: str, paths: list[str]) -> list[str]:
-    """entries/<owner>/ の外のパスを返す。"""
+def is_admin_id(owner: str) -> bool:
+    return ADMIN_ID_MARK in owner
+
+
+def _entry_owner(path: str) -> str | None:
+    """entries/<ID>/ の下のパスなら <ID> を、そうでなければ None を返す。"""
+    parts = path.split("/")
+    if len(parts) >= 3 and parts[0] == ENTRIES_DIR.name and parts[1]:
+        return parts[1]
+    return None
+
+
+def changed_entry(author: str, repo_owner: str, paths: list[str]) -> str:
+    """PR が変えた置き場所の ID を返す。変えてはいけないファイルがあれば EntryError。
+
+    参加者が変えられるのは entries/<自分の ID>/ だけ。リポジトリの持ち主は、
+    管理者の置き場所 (ID に ADMIN_ID_MARK を含む) も変えられる。1 つの PR で変える置き場所は 1 つ。
+    """
+    check_id(author)
+    paths = [path for path in paths if path]
+    if not paths:
+        raise EntryError("entries/ の下を変えていません")
+    owners = {_entry_owner(path) for path in paths}
+    is_repo_owner = author == repo_owner
+    allowed = {author} | {owner for owner in owners if is_repo_owner and owner and is_admin_id(owner)}
+    outside = [path for path in paths if _entry_owner(path) not in allowed]
+    if outside:
+        message = "\n".join(outside) + f"\n上のファイルは entries/{author}/ の外です。投稿では変えられません"
+        if any(is_admin_id(_entry_owner(path) or "") for path in outside):
+            message += f"\n管理者の置き場所 (ID に {ADMIN_ID_MARK} を含む) を変えられるのは、リポジトリの持ち主 ({repo_owner}) だけです"
+        raise EntryError(message)
+    if len(owners) > 1:
+        raise EntryError("1 つの PR で変えられる置き場所は 1 つです: " + ", ".join(sorted(str(o) for o in owners)))
+    owner = owners.pop()
+    assert owner is not None
     check_id(owner)
-    prefix = f"{ENTRIES_DIR}/{owner}/"
-    return [path for path in paths if path and not path.startswith(prefix)]
+    return owner
 
 
 def main(argv: list[str]) -> int:
@@ -158,11 +198,8 @@ def main(argv: list[str]) -> int:
         elif command == "all-active" and not args:
             for cpu in all_active_cpus():
                 print(cpu.full_name)
-        elif command == "changed-paths" and len(args) == 1:
-            outside = check_changed_paths(args[0], [line.strip() for line in sys.stdin])
-            if outside:
-                print("\n".join(outside), file=sys.stderr)
-                raise EntryError(f"上のファイルは entries/{args[0]}/ の外です。投稿では変えられません")
+        elif command == "changed-entry" and len(args) == 2:
+            print(changed_entry(args[0], args[1], [line.strip() for line in sys.stdin]))
         else:
             print(__doc__, file=sys.stderr)
             return 64

@@ -49,8 +49,10 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     env:
-      # PR を出した人の GitHub ID。scripts/ はこれを ME として使う
-      ME: ${{ github.event.pull_request.user.login }}
+      # PR を出した人の GitHub ID と、リポジトリの持ち主。
+      # 確かめる置き場所の ID (ME) は、「変えたファイル」の手順で決める
+      AUTHOR: ${{ github.event.pull_request.user.login }}
+      REPO_OWNER: ${{ github.repository_owner }}
       BASE_SHA: ${{ github.event.pull_request.base.sha }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -66,8 +68,14 @@ jobs:
           sudo apt-get install -y verilator yosys
           scripts/versions.sh --check
 
-      - name: 変えたファイルが entries/<ID>/ の中だけか
-        run: git diff --name-only --no-renames "$BASE_SHA...$HEAD_SHA" | python3 -m league.entries changed-paths "$ME"
+      # 参加者は entries/<自分の ID>/ だけ。リポジトリの持ち主は、管理者の置き場所 (ID に -- を含む) も変えられる。
+      # 決めた ID を ME にして、あとの手順 (scripts/ も) はその置き場所の CPU を確かめ、対戦させる
+      - name: 変えたファイルが 1 つの置き場所の中だけか
+        run: |
+          id=$(git diff --name-only --no-renames "$BASE_SHA...$HEAD_SHA" |
+            python3 -m league.entries changed-entry "$AUTHOR" "$REPO_OWNER")
+          echo "確かめる置き場所: entries/$id/"
+          echo "ME=$id" >> "$GITHUB_ENV"
 
       - name: 設定を確かめる
         run: python3 -m league.entries check "$ME"
