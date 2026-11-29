@@ -18,11 +18,30 @@
 ### 置き場所
 
 自分の GitHub ID の名前のディレクトリに置く。PR を出した人と ID が一致するかを CI で確かめる。
+CPU は 1 人でいくつも置ける。1 つの CPU が 1 つのディレクトリで、ディレクトリの名前が CPU 名になる。
 
 ```text
 entries/<GitHub ID>/
-├── README.md     CPU の名前と考え方の短い説明
-└── src/*.v       Verilog のソース
+├── league.toml       どの CPU を対戦に出すか
+└── <CPU 名>/
+    ├── README.md     CPU の名前と考え方の短い説明
+    └── src/*.v       Verilog のソース
+```
+
+`scripts/new-entry.sh` で作ると、見本の CPU ([examples/sample/](examples/sample/)) が `sample` として入る。
+
+### 対戦に出す CPU
+
+`league.toml` で `active = true` にした CPU だけが対戦に出る。`true` にできるのは **3 つまで**。
+4 つ目を出すときは、どれか 1 つを `active = false` にする。ディレクトリは消さなくてよい。
+対局の結果は CPU ごとに別に出る。
+
+```toml
+[cpus.sample]
+active = true
+
+[cpus.v2]
+active = false
 ```
 
 ### トップモジュール
@@ -38,18 +57,21 @@ module reversi_top (
 );
 ```
 
-UART は 115200 bps、8N1。話し方は [RUP](https://github.com/tommie-jp/reversi-uart-protocol) に従う。
+UART は 115200 bps、8N1。プロトコルは [RUP](https://github.com/tommie-jp/reversi-uart-protocol) に従う。
 
 ### 失格になるもの
 
 - 合成して Tang Nano 9K に載らない (LUT が 8,640 個を超える、27 MHz のタイミングを満たさない)
-- `$system`、DPI-C (`import "DPI-C"`)、`$fopen` などの、シミュレーションの外に触れる書き方
-- `` `include `` を使う
+- `$system`、`$fopen`、`$c`、DPI-C (`import "DPI-C"`)、`` `include `` などの、シミュレーションの外に触れる書き方。
+  使えるシステムタスクと指示子は [league/vcheck.py](league/vcheck.py) に書いてある
+- `league.toml` で `active = true` の CPU が 4 つ以上ある
 - `entries/<自分の ID>/` の外のファイルを変える
 
 対局の中の違反 (合法でない手、時間切れ、RUP の書式違反、応答なし) は失格ではなく、その局の負けになる。
 
 ### 投稿の流れ
+
+コマンドの単位の手順と図は [docs/03-参加の手順.md](docs/03-参加の手順.md) にある。
 
 1. このリポジトリを fork する
 2. `entries/<GitHub ID>/` に CPU を置き、PR を出す
