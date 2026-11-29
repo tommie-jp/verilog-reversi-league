@@ -56,6 +56,7 @@ class ResultsTest(unittest.TestCase):
             "制御文字": lambda d: d["games"][0].update(detail="a\x1b[31m"),
             "長い detail": lambda d: d["games"][0].update(detail="x" * 500),
             "知らないプレイヤー": lambda d: d["games"][0].update(white="bob/x"),
+            "名前の末尾の改行": lambda d: d["players"].update({"bob/x\n": "hdl"}),
         }
         for name, change in cases.items():
             with self.subTest(name=name), self.assertRaises(ResultsError):

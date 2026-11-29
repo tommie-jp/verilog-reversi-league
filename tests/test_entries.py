@@ -76,8 +76,9 @@ class EntriesTest(unittest.TestCase):
                 load_cpus("alice", self.root)
 
     def test_bad_owner_is_rejected(self) -> None:
-        with self.assertRaises(EntryError):
-            load_cpus("../alice", self.root)
+        for owner in ("../alice", "alice\n", "ref"):
+            with self.subTest(owner=owner), self.assertRaises(EntryError):
+                load_cpus(owner, self.root)
 
     def test_all_active_skips_broken_entries(self) -> None:
         self.make_cpu("alice", "a")

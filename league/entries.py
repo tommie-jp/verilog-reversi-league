@@ -30,8 +30,10 @@ ENTRIES_DIR = Path("entries")
 CONFIG_NAME = "league.toml"
 MAX_ACTIVE_CPUS = 3
 
-ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,38}$")
-CPU_NAME_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
+ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}", re.ASCII)
+CPU_NAME_PATTERN = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}", re.ASCII)
+# 参考の相手 (ref/<名前>) と見分けがつかなくなるので、参加者の ID には使わせない
+RESERVED_IDS = frozenset({"ref"})
 
 
 class EntryError(Exception):
@@ -56,8 +58,10 @@ class Cpu:
 
 
 def check_id(owner: str) -> None:
-    if not ID_PATTERN.match(owner):
-        raise EntryError(f"GitHub ID の形ではありません: {owner}")
+    if not ID_PATTERN.fullmatch(owner):
+        raise EntryError(f"GitHub ID の形ではありません: {owner!r}")
+    if owner.lower() in RESERVED_IDS:
+        raise EntryError(f"{owner} は参考の相手の名前に使うので、参加者の ID には使えません")
 
 
 def load_cpus(owner: str, root: Path = Path(".")) -> list[Cpu]:
@@ -92,7 +96,7 @@ def load_cpus(owner: str, root: Path = Path(".")) -> list[Cpu]:
 
 
 def _parse_cpu(owner: str, name: str, value: object, config_path: Path) -> Cpu:
-    if not CPU_NAME_PATTERN.match(name):
+    if not CPU_NAME_PATTERN.fullmatch(name):
         raise EntryError(
             f"{config_path} の CPU 名「{name}」は使えません。英小文字・数字・- と _ で、32 文字までにしてください"
         )

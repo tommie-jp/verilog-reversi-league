@@ -1,0 +1,389 @@
+"""Pages に出す成績と履歴のページを作る。
+
+履歴 (league.history) から、次のファイルを出力先に書く。
+    index.html     最新の総当たりの順位表・対戦表・対局の一覧
+    history.html   過去の総当たりの一覧
+    history.json   次の回で取ってきて使う履歴
+    style.css      見た目
+    .nojekyll      Pages に Jekyll を通させない
+
+結果の中の名前や detail は信用しない入力から来るので、HTML に出すときは必ず escape する。
+build では、結果が main の entries/ どおりの総当たりかを league.audit で確かめてから履歴に足す。
+--summary を付けると、同じ順位表を Markdown にしてそのファイルに足す (Actions の Job summary 用)。
+
+使い方:
+    python3 -m league.site build --results <結果の JSON> --previous <前回の history.json> \\
+        --commit <SHA> --date <YYYY-MM-DDTHH:MM:SSZ> --repo <owner/name> --out <出力先> [--summary <ファイル>]
+--previous のファイルが無ければ、履歴は今回の 1 回分から始める。
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from datetime import datetime, timedelta, timezone
+from html import escape
+from pathlib import Path
+from typing import Any
+
+from league.audit import AuditError, audit_round_robin
+from league.entries import all_active_cpus
+from league.history import HistoryError, add_round, load_history, make_round
+from league.opponents import REFERENCE_OPPONENTS
+from league.results import REASON_TEXT, ResultsError, load, standings
+from league.results import _escape as escape_markdown
+from league.run import REFERENCE_PREFIX
+
+SITE_TITLE = "Verilog Reversi League"
+JST = timezone(timedelta(hours=9), "JST")
+STYLE_PATH = Path(__file__).with_name("site.css")
+REPO_PATTERN = re.compile(r"[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}", re.ASCII)
+SHORT_SHA = 7
+
+Results = dict[str, Any]
+Record = dict[str, int]
+
+
+# ---- 集計 ----
+
+
+def owner(name: str) -> str:
+    return name.split("/", 1)[0]
+
+
+def points(total: Record) -> float:
+    """勝ち 1、引き分け 0.5。"""
+    return total["wins"] + total["draws"] / 2
+
+
+def player_rows(results: Results, kind: str) -> list[dict[str, Any]]:
+    rows = []
+    for name, player_kind in results["players"].items():
+        if player_kind != kind:
+            continue
+        total = standings(results, name)
+        rows.append({"name": name, **total, "points": points(total)})
+    return rows
+
+
+def ranking(results: Results) -> list[dict[str, Any]]:
+    """Verilog の CPU の順位。勝ち点、石の差の順。両方が同じなら同じ順位にする。"""
+    rows = sorted(player_rows(results, "hdl"), key=lambda r: (-r["points"], -r["disc_diff"], r["name"]))
+    ranked = []
+    for i, row in enumerate(rows):
+        tied = i > 0 and (row["points"], row["disc_diff"]) == (rows[i - 1]["points"], rows[i - 1]["disc_diff"])
+        ranked.append({**row, "rank": ranked[-1]["rank"] if tied else i + 1})
+    return ranked
+
+
+def head_to_head(results: Results) -> dict[tuple[str, str], Record]:
+    """(自分, 相手) ごとの勝ち・負け・引き分け。自分の側から見た数。"""
+    table: dict[tuple[str, str], Record] = {}
+    for game in results["games"]:
+        for me, color, them in ((game["black"], "black", game["white"]), (game["white"], "white", game["black"])):
+            current = table.get((me, them), {"wins": 0, "losses": 0, "draws": 0})
+            key = "draws" if game["winner"] == "draw" else "wins" if game["winner"] == color else "losses"
+            table[(me, them)] = {**current, key: current[key] + 1}
+    return table
+
+
+# ---- 表示の部品 ----
+
+
+def format_date(date: str) -> str:
+    moment = datetime.strptime(date, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    return moment.astimezone(JST).strftime("%Y-%m-%d %H:%M (JST)")
+
+
+def player_link(name: str, kind: str, repo: str) -> str:
+    if kind == "reference":
+        return f'{escape(name)} <span class="tag">参考</span>'
+    url = f"https://github.com/{repo}/tree/main/entries/{name}"
+    return f'<a href="{escape(url)}">{escape(name)}</a>'
+
+
+def commit_link(commit: str, repo: str) -> str:
+    url = f"https://github.com/{repo}/commit/{commit}"
+    return f'<a href="{escape(url)}"><code>{escape(commit[:SHORT_SHA])}</code></a>'
+
+
+def rate(row: dict[str, Any]) -> str:
+    return f"{row['points'] / row['games'] * 100:.1f}%" if row["games"] else "—"
+
+
+def table(headers: list[str], rows: list[list[str]], numeric_from: int = 99) -> str:
+    """セルの中身は呼ぶ側で escape 済みの HTML。numeric_from 列目からは右寄せ。"""
+    head = "".join(f'<th{" class=num" if i >= numeric_from else ""}>{h}</th>' for i, h in enumerate(headers))
+    body = "".join(
+        "<tr>" + "".join(f'<td{" class=num" if i >= numeric_from else ""}>{c}</td>' for i, c in enumerate(row)) + "</tr>"
+        for row in rows
+    )
+    return f'<div class="scroll"><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>'
+
+
+# ---- 各節 ----
+
+
+def standings_section(results: Results, repo: str) -> str:
+    kinds = results["players"]
+    ranked = [
+        [
+            f'<span class="rank rank-{row["rank"]}">{row["rank"]}</span>',
+            player_link(row["name"], "hdl", repo),
+            str(row["games"]),
+            str(row["wins"]),
+            str(row["losses"]),
+            str(row["draws"]),
+            f'<strong>{row["points"]:g}</strong>',
+            rate(row),
+            f'{row["disc_diff"]:+d}',
+        ]
+        for row in ranking(results)
+    ]
+    references = [
+        [
+            player_link(row["name"], kinds[row["name"]], repo),
+            str(row["games"]),
+            str(row["wins"]),
+            str(row["losses"]),
+            str(row["draws"]),
+            f'{row["disc_diff"]:+d}',
+        ]
+        for row in sorted(player_rows(results, "reference"), key=lambda r: r["name"])
+    ]
+    parts = [
+        "<h2>順位表</h2>",
+        '<p class="note">勝ちは 1 点、引き分けは 0.5 点。勝ち点が同じなら、石の差の合計で並べる。</p>',
+        table(["順位", "CPU", "局", "勝", "敗", "分", "勝ち点", "勝率", "石の差"], ranked, numeric_from=2),
+    ]
+    if references:
+        parts += [
+            "<h3>参考の相手</h3>",
+            '<p class="note">強さの目安として並べる。順位は付けない。</p>',
+            table(["相手", "局", "勝", "敗", "分", "石の差"], references, numeric_from=1),
+        ]
+    return "\n".join(parts)
+
+
+def matrix_cell(record: Record | None, same: bool) -> str:
+    if same:
+        return '<span class="muted">—</span>'
+    if record is None:
+        return ""
+    wins, losses, draws = record["wins"], record["losses"], record["draws"]
+    mood = "win" if wins > losses else "loss" if wins < losses else "even"
+    return f'<span class="{mood}">{wins}-{losses}-{draws}</span>'
+
+
+def matrix_section(results: Results, repo: str) -> str:
+    kinds = results["players"]
+    rows_names = [row["name"] for row in ranking(results)]
+    columns = rows_names + sorted(n for n, k in kinds.items() if k == "reference")
+    pairs = head_to_head(results)
+    headers = ["", *(player_link(n, kinds[n], repo) for n in columns)]
+    rows = [
+        [player_link(me, "hdl", repo), *(matrix_cell(pairs.get((me, them)), owner(me) == owner(them)) for them in columns)]
+        for me in rows_names
+    ]
+    return "\n".join(
+        [
+            "<h2>対戦表</h2>",
+            '<p class="note">行の CPU から見た「勝-敗-分」。1 組につき先手と後手を入れ替えて 2 局打つ。'
+            "同じ参加者の CPU どうしは打たない。</p>",
+            table(headers, rows, numeric_from=1),
+        ]
+    )
+
+
+def winner_text(game: dict[str, Any], kinds: dict[str, str], repo: str) -> str:
+    if game["winner"] == "draw":
+        return "引き分け"
+    return player_link(game[game["winner"]], kinds[game[game["winner"]]], repo)
+
+
+def games_section(results: Results, repo: str, title: str = "対局の一覧") -> str:
+    kinds = results["players"]
+    rows = []
+    for number, game in enumerate(results["games"], start=1):
+        reason = escape(REASON_TEXT[game["reason"]])
+        if game["detail"]:
+            reason += f' <span class="muted">({escape(game["detail"])})</span>'
+        rows.append(
+            [
+                str(number),
+                player_link(game["black"], kinds[game["black"]], repo),
+                player_link(game["white"], kinds[game["white"]], repo),
+                f'{game["black_discs"]}-{game["white_discs"]}',
+                winner_text(game, kinds, repo),
+                reason,
+                str(game["plies"]),
+            ]
+        )
+    return "\n".join(
+        [
+            f"<h2>{escape(title)}</h2>",
+            '<p class="note">石は「黒-白」。手数にはパスを含む。</p>',
+            table(["#", "黒 (先手)", "白 (後手)", "石", "勝ち", "終わり方", "手数"], rows),
+        ]
+    )
+
+
+def round_meta(item: dict[str, Any], repo: str) -> str:
+    return f'{escape(format_date(item["date"]))} · commit {commit_link(item["commit"], repo)} · {len(item["results"]["games"])} 局'
+
+
+# ---- ページ ----
+
+
+def page(title: str, current: str, body: str, repo: str) -> str:
+    nav = [("index.html", "成績"), ("history.html", "履歴")]
+    links = "".join(
+        f'<a href="{href}"{" aria-current=page" if href == current else ""}>{label}</a>' for href, label in nav
+    )
+    repo_url = escape(f"https://github.com/{repo}")
+    return f"""<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{escape(title)} | {SITE_TITLE}</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<div class="wrap">
+<p class="eyebrow">Verilog で書いたリバーシの CPU のリーグ</p>
+<h1><a href="index.html">{SITE_TITLE}</a></h1>
+<nav>{links}<a href="{repo_url}">リポジトリ</a></nav>
+</div>
+</header>
+<main class="wrap">
+{body}
+</main>
+<footer class="wrap">
+<p>合法手と勝敗は審判が判定する。考える時間はクロック数で数えるので、同じ投稿なら結果は毎回同じになる。
+「オセロ」は株式会社メガハウスの登録商標。このリーグでは一般名詞の「リバーシ」を使う。</p>
+</footer>
+</body>
+</html>
+"""
+
+
+EMPTY_TEXT = '<p class="empty">まだ総当たりの結果がありません。</p>'
+
+
+def render_index(history: dict[str, Any], repo: str) -> str:
+    if not history["rounds"]:
+        return page("成績", "index.html", EMPTY_TEXT, repo)
+    latest = history["rounds"][0]
+    results = latest["results"]
+    body = "\n".join(
+        [
+            f'<p class="meta">最新の総当たり: {round_meta(latest, repo)}</p>',
+            "<section>" + standings_section(results, repo) + "</section>",
+            "<section>" + matrix_section(results, repo) + "</section>",
+            "<section>" + games_section(results, repo) + "</section>",
+        ]
+    )
+    return page("成績", "index.html", body, repo)
+
+
+def render_history(history: dict[str, Any], repo: str) -> str:
+    if not history["rounds"]:
+        return page("履歴", "history.html", EMPTY_TEXT, repo)
+    parts = [
+        "<h2>総当たりの履歴</h2>",
+        f'<p class="note">main の投稿が変わるたびに総当たりをし直す。新しい順に {len(history["rounds"])} 回分。</p>',
+    ]
+    for i, item in enumerate(history["rounds"]):
+        results = item["results"]
+        top = ranking(results)
+        leader = f' · 1 位 {escape(top[0]["name"])}' if top else ""
+        parts.append(
+            f'<details{" open" if i == 0 else ""}><summary>{round_meta(item, repo)}{leader}</summary>'
+            f"<section>{standings_section(results, repo)}</section>"
+            f"<section>{games_section(results, repo)}</section></details>"
+        )
+    return page("履歴", "history.html", "\n".join(parts), repo)
+
+
+def write_site(history: dict[str, Any], repo: str, out: Path) -> None:
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "index.html").write_text(render_index(history, repo), encoding="utf-8")
+    (out / "history.html").write_text(render_history(history, repo), encoding="utf-8")
+    (out / "history.json").write_text(json.dumps(history, ensure_ascii=False) + "\n", encoding="utf-8")
+    (out / "style.css").write_text(STYLE_PATH.read_text(encoding="utf-8"), encoding="utf-8")
+    (out / ".nojekyll").write_text("", encoding="utf-8")
+
+
+def pages_url(repo: str) -> str:
+    owner_name, name = repo.split("/", 1)
+    return f"https://{owner_name.lower()}.github.io/{name}/"
+
+
+def render_summary(item: dict[str, Any], repo: str) -> str:
+    """Actions の Job summary に出す、最新の回の順位表 (Markdown)。"""
+    results = item["results"]
+    lines = [
+        "## 総当たりの結果",
+        "",
+        f"{format_date(item['date'])} · commit `{item['commit'][:SHORT_SHA]}` · {len(results['games'])} 局。"
+        f"詳しくは [成績のページ]({pages_url(repo)})。",
+        "",
+        "| 順位 | CPU | 局 | 勝 | 敗 | 分 | 勝ち点 | 勝率 | 石の差 |",
+        "| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for row in ranking(results):
+        lines.append(
+            f"| {row['rank']} | {escape_markdown(row['name'])} | {row['games']} | {row['wins']} | {row['losses']} "
+            f"| {row['draws']} | {row['points']:g} | {rate(row)} | {row['disc_diff']:+d} |"
+        )
+    references = sorted(player_rows(results, "reference"), key=lambda r: r["name"])
+    if references:
+        lines += ["", "参考の相手 (順位は付けない)", "", "| 相手 | 局 | 勝 | 敗 | 分 | 石の差 |", "| --- | ---: | ---: | ---: | ---: | ---: |"]
+        lines += [
+            f"| {escape_markdown(row['name'])} | {row['games']} | {row['wins']} | {row['losses']} | {row['draws']} "
+            f"| {row['disc_diff']:+d} |"
+            for row in references
+        ]
+    return "\n".join(lines) + "\n"
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description="成績と履歴のページを作る")
+    parser.add_argument("command", choices=["build"])
+    parser.add_argument("--results", type=Path, required=True)
+    parser.add_argument("--previous", type=Path, required=True)
+    parser.add_argument("--commit", required=True)
+    parser.add_argument("--date", required=True)
+    parser.add_argument("--repo", required=True)
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--summary", type=Path, help="順位表の Markdown を足すファイル ($GITHUB_STEP_SUMMARY)")
+    args = parser.parse_args(argv)
+
+    if not REPO_PATTERN.fullmatch(args.repo):
+        print(f"エラー: --repo の形が違う: {args.repo}", file=sys.stderr)
+        return 1
+    try:
+        results = load(args.results)
+        audit_round_robin(
+            results,
+            [cpu.full_name for cpu in all_active_cpus()],
+            [REFERENCE_PREFIX + key for key in REFERENCE_OPPONENTS],
+        )
+        history = add_round(load_history(args.previous), make_round(args.commit, args.date, results))
+    except (ResultsError, AuditError, HistoryError) as error:
+        print(f"エラー: {error}", file=sys.stderr)
+        return 1
+    write_site(history, args.repo, args.out)
+    if args.summary:
+        with args.summary.open("a", encoding="utf-8") as summary:
+            summary.write(render_summary(history["rounds"][0], args.repo))
+    print(f"{args.out} に {len(history['rounds'])} 回分の履歴でページを作った", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

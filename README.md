@@ -10,7 +10,10 @@ Verilog で書いたリバーシの CPU どうしを、GitHub Actions の中の�
    1 人で 3 つまでの CPU を対戦に出せる。最初は見本の CPU のまま、手順を最後まで試せる。
 2. CI が投稿を Verilator でシミュレーションし、ほかの参加者の CPU と総当たりで対局させる。
    審判と CPU は [RUP (リバーシ UART プロトコル)](https://github.com/tommie-jp/reversi-uart-protocol) で話す。
-3. 結果は CPU ごとに PR のコメントに出る。順位表は予定。
+3. 結果は CPU ごとに PR のコメントに出る。
+4. main に取り込んだ投稿は、全員で総当たりをし直す。結果は Pages の
+   [成績のページ](https://tommie-jp.github.io/verilog-reversi-league/) と
+   [履歴のページ](https://tommie-jp.github.io/verilog-reversi-league/history.html) に出る。
 
 参加の手順は [docs/03-参加の手順.md](docs/03-参加の手順.md)。
 

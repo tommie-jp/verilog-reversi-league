@@ -23,9 +23,10 @@ MAX_GAMES = 2000
 MAX_DETAIL_CHARS = 200
 MAX_PLIES = 128
 MAX_FILE_BYTES = 2_000_000
+MAX_PLAYERS = 1000
 
 # 参加者の CPU は <GitHub ID>/<CPU 名>、参考の相手は ref/<名前>
-PLAYER_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[a-z0-9][a-z0-9_-]{0,31}$")
+PLAYER_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[a-z0-9][a-z0-9_-]{0,31}", re.ASCII)
 WINNERS = ("black", "white", "draw")
 KINDS = ("hdl", "reference")
 
@@ -64,13 +65,13 @@ def validate(data: Any) -> dict[str, Any]:
     _require(data["version"] == RESULTS_VERSION, "version が違う")
 
     players = data["players"]
-    _require(isinstance(players, dict) and 0 < len(players) <= 1000, "players が違う")
+    _require(isinstance(players, dict) and 0 < len(players) <= MAX_PLAYERS, "players が違う")
     for name, kind in players.items():
-        _require(isinstance(name, str) and PLAYER_PATTERN.match(name) is not None, f"プレイヤーの名前が違う: {name!r}")
+        _require(isinstance(name, str) and PLAYER_PATTERN.fullmatch(name) is not None, f"プレイヤーの名前が違う: {name!r}")
         _require(kind in KINDS, f"プレイヤーの種類が違う: {kind!r}")
 
     challengers = data["challengers"]
-    _require(isinstance(challengers, list) and 0 < len(challengers) <= 10, "challengers が違う")
+    _require(isinstance(challengers, list) and 0 < len(challengers) <= MAX_PLAYERS, "challengers が違う")
     for name in challengers:
         _require(players.get(name) == "hdl", f"challengers に players にない CPU がある: {name!r}")
 

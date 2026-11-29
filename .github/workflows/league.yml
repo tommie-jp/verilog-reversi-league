@@ -1,0 +1,128 @@
+# 順位表の CI。main の投稿が変わったら、全員の対戦に出す CPU で総当たりをし、
+# 成績と履歴のページを GitHub Pages に出す。
+#
+# main に入った投稿も、参加者が書いた信用しないコードとして扱う。
+# - play: 投稿を動かす。権限は contents: read だけで、secret も渡さない。
+# - site: 投稿は動かさない。play の成果物を検証してからページにし、Pages に出す。
+# 履歴は、前回 Pages に出した history.json を取ってきて、検証してから 1 回分を足す。
+name: league
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "entries/**"
+      - "league/**"
+      - "harness/**"
+      - "scripts/build.sh"
+      - "scripts/lib.sh"
+      - ".github/workflows/league.yml"
+  workflow_dispatch:
+    inputs:
+      start_fresh:
+        description: "前回の履歴が無い (404) とき、今回の 1 回分から始め直す (初回か、Pages を作り直したときだけ)"
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: league
+  cancel-in-progress: false
+
+jobs:
+  play:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: 道具を入れる
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y verilator
+
+      # PR で通した lint を、main に入ったあとにもう一度かける (lint が強くなったときに古い投稿も見る)
+      - name: 全員の対戦に出す CPU を lint にかけ、プログラムにする
+        run: |
+          mapfile -t all < <(python3 -m league.entries all-active)
+          for name in "${all[@]}"; do
+            ME="${name%%/*}" scripts/lint.sh "${name#*/}"
+            BUILD_ID="${name%%/*}" scripts/build.sh "${name#*/}"
+          done
+
+      - name: 総当たり
+        run: |
+          mkdir -p results
+          python3 -m league.run --round-robin --output results/results.json
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: league-results
+          path: results/
+          retention-days: 7
+          if-no-files-found: error
+
+  site:
+    needs: play
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      OWNER: ${{ github.repository_owner }}
+      REPO_NAME: ${{ github.event.repository.name }}
+      START_FRESH: ${{ inputs.start_fresh == true }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: league-results
+          path: untrusted
+
+      # 404 を「履歴なし」として黙って始め直すと、Pages の一時的な不調で履歴が全部消える。
+      # 始め直すのは、手で start_fresh を付けて動かしたときだけにする。
+      # CDN が直前の history.json を古いまま返さないよう、URL に実行の番号を付け、no-cache を頼む。
+      - name: 前回の履歴を取ってくる
+        run: |
+          url="https://${OWNER,,}.github.io/${REPO_NAME}/history.json"
+          code=$(curl -sS -L --proto '=https' --max-redirs 3 --max-time 60 --max-filesize 20000000 \
+            -H 'Cache-Control: no-cache' -o previous.json -w '%{http_code}' "$url?run=$GITHUB_RUN_ID")
+          case "$code" in
+            200) echo "前回の履歴を取った: $url" ;;
+            404)
+              rm -f previous.json
+              if [[ "$START_FRESH" != "true" ]]; then
+                echo "前回の履歴がない (HTTP 404): $url" >&2
+                echo "初回か Pages を作り直したときは、手動で動かし start_fresh を付ける" >&2
+                exit 1
+              fi
+              echo "前回の履歴はない。start_fresh なので、今回の 1 回分から始める" ;;
+            *) echo "前回の履歴を取れない (HTTP $code): $url" >&2; exit 1 ;;
+          esac
+
+      - name: 結果を確かめてページにする
+        run: |
+          python3 -m league.site build \
+            --results untrusted/results.json --previous previous.json \
+            --commit "$GITHUB_SHA" --date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --repo "$GITHUB_REPOSITORY" --out site --summary "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: site
+
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
