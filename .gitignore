@@ -21,6 +21,7 @@ _del/
 
 # Verilator で作ったプログラムと対局の結果 (scripts/build.sh・scripts/match.sh)
 build/
+build-ci-env/
 
 # Python のキャッシュ
 __pycache__/

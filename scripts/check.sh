@@ -16,6 +16,8 @@ cd_repo_root
 require_cmd python3
 id=$(resolve_id)
 
+"$here/versions.sh"
+echo
 echo "== 設定: entries/$id/league.toml"
 python3 -m league.entries check "$id" || die "entries/$id/league.toml を直してください"
 echo
