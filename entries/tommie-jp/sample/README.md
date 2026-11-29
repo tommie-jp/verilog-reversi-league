@@ -13,3 +13,5 @@
 | `src/uart_tx.v` | UART の送信器 (115200 bps、8N1) |
 
 強くするなら、`reversi_top.v` の中の、合法手 (`acc`) から 1 つ選ぶところ (`lowest_index(acc)`) を変えるのが手始めになる。
+
+管理者 (tommie-jp) の試しの投稿。中身は見本の CPU のまま。
