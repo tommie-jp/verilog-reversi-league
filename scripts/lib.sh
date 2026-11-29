@@ -8,7 +8,8 @@
     readonly TOP_MODULE="reversi_top"
     readonly EXAMPLES_DIR="examples"
     readonly SAMPLE_DIR="$EXAMPLES_DIR/01-verilog-legal-min"
-    readonly BUILD_DIR="build"
+    # 作ったプログラムの置き場所。scripts/in-ci-env.sh は、手元のものと混ぜないよう別の場所にする
+    readonly BUILD_DIR="${BUILD_DIR:-build}"
     readonly CPU_NAME_REGEX='^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$'
 }
 

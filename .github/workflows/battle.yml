@@ -64,6 +64,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y verilator yosys
+          scripts/versions.sh
 
       - name: 変えたファイルが entries/<ID>/ の中だけか
         run: git diff --name-only --no-renames "$BASE_SHA...$HEAD_SHA" | python3 -m league.entries changed-paths "$ME"

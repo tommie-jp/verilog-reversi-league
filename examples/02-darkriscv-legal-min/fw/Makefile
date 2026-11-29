@@ -28,7 +28,7 @@ $(BUILD)/firmware.bin: $(BUILD)/firmware.elf
 	$(OBJCOPY) -O binary $< $@
 
 $(ROM): $(BUILD)/firmware.bin mkrom.py
-	python3 mkrom.py $< $@
+	python3 mkrom.py $< $@ "$$($(CC) --version | head -n 1)"
 
 clean:
 	rm -rf $(BUILD)

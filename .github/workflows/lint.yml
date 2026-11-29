@@ -48,8 +48,7 @@ jobs:
           sudo apt-get update
           # gcc-riscv64-unknown-elf は、examples/02-darkriscv-legal-min の fw/ をコンパイルし直せるかを確かめるのに使う
           sudo apt-get install -y verilator yosys gcc-riscv64-unknown-elf
-          verilator --version
-          yosys -V
+          scripts/versions.sh
       - name: Python の試験
         run: python3 -m unittest discover -s tests -t . -v
       # 棋譜の再生 (league/replay.js) の盤の決まり。Node は GitHub のランナーに最初から入っている

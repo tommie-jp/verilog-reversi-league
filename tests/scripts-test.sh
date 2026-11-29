@@ -59,6 +59,8 @@ git -C "$repo" add .
 git -C "$repo" -c user.name=test -c user.email=test@example.com commit --quiet -m "init"
 cd "$repo"
 
+# 試験は一時ディレクトリのリポジトリで動かすので、作ったプログラムの置き場所は決まりどおり (build/) にする
+unset BUILD_DIR
 export ME="alice"
 entry="entries/$ME"
 config="$entry/league.toml"
@@ -73,9 +75,14 @@ expect_success "new-entry: 2 回目も通る" scripts/new-entry.sh
 expect_true "new-entry: 既にあるファイルを上書きしない" grep -qF "自分で書いた" "$entry/01-verilog-legal-min/src/reversi_top.v"
 expect_failure "new-entry: ID の形でないものを断る" "GitHub ID の形ではありません" env ME="../evil" scripts/new-entry.sh
 
+# versions.sh
+expect_success "versions: OS と道具の版を出す" scripts/versions.sh
+expect_true "versions: Verilator と Yosys の版が出る" grep -qzE 'Verilator: +Verilator [0-9].*Yosys: +Yosys [0-9]' "$work/out.log"
+
 # check.sh (見本の CPU のまま、最後まで通る)
 expect_success "check: 見本の CPU のまま通る" scripts/check.sh
 expect_true "check: 結果の表を出す" grep -qF "### $ME/01-verilog-legal-min" "$work/out.log"
+expect_true "check: 道具の版を出す" grep -qF "== OS と道具の版" "$work/out.log"
 expect_true "check: LUT の数を出す" grep -qE '^LUT: [0-9]+ / 8640$' "$work/out.log"
 expect_true "check: 作ったプログラムは git に入らない" [ -z "$(git status --porcelain -- build)" ]
 

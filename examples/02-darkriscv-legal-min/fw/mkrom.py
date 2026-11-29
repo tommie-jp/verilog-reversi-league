@@ -3,7 +3,8 @@
 
 リーグの決まりで $readmemh は使えないので、中身は initial の中の代入として書く。
 
-使い方: python3 mkrom.py <firmware.bin> <rom.v>
+使い方: python3 mkrom.py <firmware.bin> <rom.v> [<コンパイラの版>]
+    コンパイラの版を渡すと、rom.v の頭のコメントに残す (版が違うと、同じ C からでも中身が変わるため)。
 """
 
 from __future__ import annotations
@@ -14,9 +15,12 @@ from pathlib import Path
 WORD_BYTES = 4
 ROM_ADDRESS_BITS = 10  # 語の数は 2 の 10 乗 = 1,024 語 (4 KB)。link.ld の ROM の LENGTH と合わせる
 ROM_WORDS = 1 << ROM_ADDRESS_BITS
+MAX_COMPILER_CHARS = 100
+UNKNOWN_COMPILER = "unknown"
 
 HEADER = """\
 // プログラムの入った ROM。fw/ で make して作ったファイルなので、手で書き換えない。
+// コンパイラ: {compiler}
 // 命令用とデータ用の 2 つの口があり、どちらも読み出しは 1 クロック遅れて出る。
 `default_nettype none
 
@@ -58,20 +62,28 @@ def words_from(binary: bytes) -> list[int]:
     return [int.from_bytes(padded[i : i + WORD_BYTES], "little") for i in range(0, len(padded), WORD_BYTES)]
 
 
-def render(words: list[int]) -> str:
+def one_line(text: str) -> str:
+    """コメントの 1 行に入れられる形にする (表示できる ASCII だけを残し、長さを切る)。"""
+    cleaned = "".join(ch for ch in text if " " <= ch <= "~").strip()
+    return cleaned[:MAX_COMPILER_CHARS] or UNKNOWN_COMPILER
+
+
+def render(words: list[int], compiler: str = UNKNOWN_COMPILER) -> str:
     if len(words) > ROM_WORDS:
         raise ValueError(f"プログラムが {len(words)} 語あり、ROM の {ROM_WORDS} 語に入りません")
     filled = words + [0] * (ROM_WORDS - len(words))
     body = "".join(f"        mem[{index}] = 32'h{word:08x};\n" for index, word in enumerate(filled))
-    return HEADER.format(address_bits=ROM_ADDRESS_BITS, used=len(words)) + body + FOOTER
+    header = HEADER.format(address_bits=ROM_ADDRESS_BITS, used=len(words), compiler=one_line(compiler))
+    return header + body + FOOTER
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 3:
+    if len(argv) not in (3, 4):
         print(__doc__, file=sys.stderr)
         return 64
+    compiler = argv[3] if len(argv) == 4 else UNKNOWN_COMPILER
     try:
-        text = render(words_from(Path(argv[1]).read_bytes()))
+        text = render(words_from(Path(argv[1]).read_bytes()), compiler)
     except (OSError, ValueError) as error:
         print(f"エラー: {error}", file=sys.stderr)
         return 1
