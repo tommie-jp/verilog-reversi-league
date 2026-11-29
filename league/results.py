@@ -146,10 +146,11 @@ def render_markdown(data: dict[str, Any]) -> str:
             f"{total['games']} 局: {total['wins']} 勝 {total['losses']} 敗 {total['draws']} 分、"
             f"石の差の合計 {total['disc_diff']:+d}",
             "",
-            "| 相手 | 手番 | 結果 | 石 | 終わり方 |",
-            "| --- | --- | --- | --- | --- |",
+            "| # | 相手 | 手番 | 結果 | 石 | 終わり方 |",
+            "| ---: | --- | --- | --- | --- | --- |",
         ]
-        for game in data["games"]:
+        # 番号は games の中の通し番号。成績のページの「対局の一覧」の # と同じになる
+        for number, game in enumerate(data["games"], start=1):
             if name not in (game["black"], game["white"]):
                 continue
             color = "black" if game["black"] == name else "white"
@@ -161,7 +162,7 @@ def render_markdown(data: dict[str, Any]) -> str:
             if game["detail"]:
                 reason += f" ({_escape(game['detail'])})"
             turn = "先手 (黒)" if color == "black" else "後手 (白)"
-            lines.append(f"| {_escape(opponent)} | {turn} | {outcome} | {mine}-{theirs} | {reason} |")
+            lines.append(f"| #{number} | {_escape(opponent)} | {turn} | {outcome} | {mine}-{theirs} | {reason} |")
         lines.append("")
     return "\n".join(lines)
 
