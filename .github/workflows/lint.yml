@@ -46,7 +46,7 @@ jobs:
       - name: 道具を入れる
         run: |
           sudo apt-get update
-          # gcc-riscv64-unknown-elf は、examples/02-darkriscv-legal-min の rom.v を作り直して確かめるのに使う
+          # gcc-riscv64-unknown-elf は、examples/02-darkriscv-legal-min の fw/ をコンパイルし直せるかを確かめるのに使う
           sudo apt-get install -y verilator yosys gcc-riscv64-unknown-elf
           verilator --version
           yosys -V

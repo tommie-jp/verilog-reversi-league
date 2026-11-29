@@ -6,6 +6,8 @@
 //     interrupt, ebreak, threads, coprocessor and simulation support
 //   - every `ifdef / `ifndef is resolved for that configuration and the unused branches are removed,
 //     because the league's lint forbids `include, $finish / $stop and undefined macros
+//   - the initial values of XRES, HLT2, IDATA2 and FLUSH are moved from the declarations to
+//     initial statements (newer Verilator versions warn about the original form)
 //   - Verilator's style warnings are switched off for this file (the lint_off lines below)
 // The remaining lines are unchanged.
 
@@ -13,7 +15,6 @@
 // verilator lint_off WIDTHEXPAND
 // verilator lint_off UNUSEDSIGNAL
 // verilator lint_off UNUSEDPARAM
-// verilator lint_off PROCASSINIT
 
 /*
  * Copyright (c) 2018, Marcelo Samsoniuk
@@ -112,7 +113,8 @@ module darkriscv
 
     // core reset logic
 
-    reg XRES = 1;
+    reg XRES;
+    initial XRES = 1;
 
     always@(posedge CLK)
     begin
@@ -138,8 +140,10 @@ module darkriscv
     wire [31:0] IDATA1 = IDATA;
 
     // only for halt control
-    reg        HLT2   = 0;
-    reg [31:0] IDATA2 = 0;
+    reg        HLT2;
+    reg [31:0] IDATA2;
+    initial HLT2   = 0;
+    initial IDATA2 = 0;
 
     always@(posedge CLK)
     begin
@@ -204,7 +208,8 @@ module darkriscv
     end
 
     // how many cycles left to start instruction execution
-    reg [1:0] FLUSH = -1;  // flush instruction pipeline
+    reg [1:0] FLUSH;  // flush instruction pipeline
+    initial FLUSH = -1;
 
         wire [4:0] DPTR   = XIDATA[11: 7]; // set SP_RESET when RES==1
         wire [4:0] S1PTR  = XIDATA[19:15];
@@ -368,4 +373,3 @@ endmodule
 // verilator lint_on WIDTHEXPAND
 // verilator lint_on UNUSEDSIGNAL
 // verilator lint_on UNUSEDPARAM
-// verilator lint_on PROCASSINIT

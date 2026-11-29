@@ -66,4 +66,5 @@ UART の受信器の後ろに FIFO (`src/sync_fifo.v`) を置いている。
 
 - 設定を RV32I・3 段のパイプラインに固定した (元は `` `include "../rtl/config.vh" `` で読む)
 - 使わない設定の `` `ifdef `` の枝を取り除いた (シミュレーション用の `$finish`・`$stop` を含む)
+- `XRES`・`HLT2`・`IDATA2`・`FLUSH` の初期値を、宣言から `initial` の文に移した (新しい Verilator が元の書き方に警告を出すため)
 - Verilator の書き方の警告を、このファイルの中だけ止めた
