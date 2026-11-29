@@ -23,7 +23,7 @@ jobs:
   # entries/ に触れない PR では battle のジョブが飛ばされ、成果物がない。そのときはコメントしない
   find:
     if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     outputs:
       found: ${{ steps.artifact.outputs.found }}
@@ -46,7 +46,7 @@ jobs:
   comment:
     needs: find
     if: needs.find.outputs.found == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     env:
       GH_TOKEN: ${{ github.token }}
