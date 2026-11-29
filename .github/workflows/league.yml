@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       start_fresh:
-        description: "前回の履歴が無い (404) とき、今回の 1 回分から始め直す (初回か、Pages を作り直したときだけ)"
+        description: "前回の履歴を捨てて、今回の 1 回分から始め直す (初回・Pages を作り直したとき・履歴を消したいとき)"
         type: boolean
         default: false
 
@@ -94,9 +94,14 @@ jobs:
 
       # 404 を「履歴なし」として黙って始め直すと、Pages の一時的な不調で履歴が全部消える。
       # 始め直すのは、手で start_fresh を付けて動かしたときだけにする。
+      # start_fresh のときは、前回の履歴があっても取ってこない (履歴を捨てて、今回の 1 回分から始める)。
       # CDN が直前の history.json を古いまま返さないよう、URL に実行の番号を付け、no-cache を頼む。
       - name: 前回の履歴を取ってくる
         run: |
+          if [[ "$START_FRESH" == "true" ]]; then
+            echo "start_fresh なので、前回の履歴は使わない。今回の 1 回分から始める"
+            exit 0
+          fi
           url="https://${OWNER,,}.github.io/${REPO_NAME}/history.json"
           code=$(curl -sS -L --proto '=https' --max-redirs 3 --max-time 60 --max-filesize 20000000 \
             -H 'Cache-Control: no-cache' -o previous.json -w '%{http_code}' "$url?run=$GITHUB_RUN_ID")
@@ -104,12 +109,9 @@ jobs:
             200) echo "前回の履歴を取った: $url" ;;
             404)
               rm -f previous.json
-              if [[ "$START_FRESH" != "true" ]]; then
-                echo "前回の履歴がない (HTTP 404): $url" >&2
-                echo "初回か Pages を作り直したときは、手動で動かし start_fresh を付ける" >&2
-                exit 1
-              fi
-              echo "前回の履歴はない。start_fresh なので、今回の 1 回分から始める" ;;
+              echo "前回の履歴がない (HTTP 404): $url" >&2
+              echo "初回か Pages を作り直したときは、手動で動かし start_fresh を付ける" >&2
+              exit 1 ;;
             *) echo "前回の履歴を取れない (HTTP $code): $url" >&2; exit 1 ;;
           esac
 

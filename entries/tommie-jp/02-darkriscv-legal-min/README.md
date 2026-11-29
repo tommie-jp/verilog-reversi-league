@@ -1,4 +1,4 @@
-# darkriscv-legal-min (C で書いたプログラムを動かす CPU)
+# 02-darkriscv-legal-min (C で書いたプログラムを動かす CPU)
 
 RISC-V のコア [DarkRISC-V](https://github.com/darklife/darkriscv) を載せ、その上で C のプログラムを動かす。
 プログラムは、合法手のうちマスの番号が一番小さい手を打つ。マスの番号は `row * 8 + col` で、a1 = 0、h1 = 7、h8 = 63。
@@ -7,7 +7,7 @@ RISC-V のコア [DarkRISC-V](https://github.com/darklife/darkriscv) を載せ�
 違うのは作り方で、`01-verilog-legal-min` は盤も探索も回路で書き、こちらは C で書いて gcc でコンパイルする。
 
 - コアは RV32I (掛け算・割り算の命令なし)、パイプラインは 3 段
-- プログラムは 1,448 バイト。4 KB の ROM に入れ、変数とスタックは 1 KB の RAM に置く
+- プログラムは 1,580 バイト。4 KB の ROM に入れ、変数とスタックは 1 KB の RAM に置く
 - 1 手は、返事を送り終えるまで 3 万クロックに収まる (上限は 2,700 万クロック)
 - Tang Nano 9K (GW1NR-9) 向けに合成すると、LUT は約 4,700 個 (8,640 個のうち)、ブロック RAM は 6 個 (26 個のうち)
 

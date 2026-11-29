@@ -5,7 +5,7 @@
 同じ参加者の CPU どうしは打たせない。
 
 使い方:
-    python3 -m league.run --challenger alice/sample [--challenger alice/v2] \\
+    python3 -m league.run --challenger alice/01-verilog-legal-min [--challenger alice/v2] \\
         [--opponent bob/fast ...] [--opponent ref/random ...] [--all-opponents] \\
         [--build build] [--max-clocks N] [--output results.json]
     python3 -m league.run --round-robin [--build build] [--max-clocks N] [--output results.json]

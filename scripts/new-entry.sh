@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ② 作業ブランチ entry/<ID> と、投稿の置き場所 entries/<ID>/ を作る。
-#   - 見本の CPU (examples/01-verilog-legal-min/) を entries/<ID>/sample/ に写す
-#   - 設定ファイル entries/<ID>/league.toml を作り、sample を対戦に出す
+#   - 見本の CPU (examples/01-verilog-legal-min/) を entries/<ID>/01-verilog-legal-min/ に写す
+#   - 設定ファイル entries/<ID>/league.toml を作り、01-verilog-legal-min を対戦に出す
 # すでにあるファイルは上書きしない。
 #
 # 使い方: scripts/new-entry.sh
@@ -25,9 +25,9 @@ fi
 
 mkdir -p "$dir"
 
-if [[ ! -e "$dir/sample" ]]; then
-    cp -r "$SAMPLE_DIR" "$dir/sample"
-    echo "作った: $dir/sample/ (見本の CPU を写した)"
+if [[ ! -e "$dir/01-verilog-legal-min" ]]; then
+    cp -r "$SAMPLE_DIR" "$dir/01-verilog-legal-min"
+    echo "作った: $dir/01-verilog-legal-min/ (見本の CPU を写した)"
 fi
 
 if [[ ! -e "$dir/league.toml" ]]; then
@@ -36,7 +36,7 @@ if [[ ! -e "$dir/league.toml" ]]; then
 # active = true の CPU だけが対戦する。true にできるのは 3 つまで。
 # 4 つ目を出したいときは、どれか 1 つを active = false にする (ディレクトリは消さなくてよい)。
 
-[cpus.sample]
+[cpus.01-verilog-legal-min]
 active = true
 EOF
     echo "作った: $dir/league.toml"

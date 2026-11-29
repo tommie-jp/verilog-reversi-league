@@ -8,11 +8,11 @@ from tests.helpers import round_robin_results
 
 GOOD = {
     "version": 1,
-    "challengers": ["alice/sample"],
-    "players": {"alice/sample": "hdl", "ref/random": "reference"},
+    "challengers": ["alice/01-verilog-legal-min"],
+    "players": {"alice/01-verilog-legal-min": "hdl", "ref/random": "reference"},
     "games": [
         {
-            "black": "alice/sample",
+            "black": "alice/01-verilog-legal-min",
             "white": "ref/random",
             "winner": "black",
             "reason": "normal",
@@ -23,10 +23,10 @@ GOOD = {
         },
         {
             "black": "ref/random",
-            "white": "alice/sample",
+            "white": "alice/01-verilog-legal-min",
             "winner": "black",
             "reason": "timeout",
-            "detail": "alice/sample が答えない",
+            "detail": "alice/01-verilog-legal-min が答えない",
             "black_discs": 3,
             "white_discs": 2,
             "plies": 1,
@@ -43,11 +43,11 @@ def broken(change) -> dict:
 
 V2 = {
     "version": 2,
-    "challengers": ["alice/sample"],
-    "players": {"alice/sample": "hdl", "ref/random": "reference"},
+    "challengers": ["alice/01-verilog-legal-min"],
+    "players": {"alice/01-verilog-legal-min": "hdl", "ref/random": "reference"},
     "games": [
         {
-            "black": "alice/sample",
+            "black": "alice/01-verilog-legal-min",
             "white": "ref/random",
             "winner": "white",
             "reason": "timeout",
@@ -102,14 +102,14 @@ class ResultsTest(unittest.TestCase):
                 validate(data)
 
     def test_standings(self) -> None:
-        total = standings(GOOD, "alice/sample")
+        total = standings(GOOD, "alice/01-verilog-legal-min")
         self.assertEqual(total, {"games": 2, "wins": 1, "losses": 1, "draws": 0, "disc_diff": 16 - 1})
 
     def test_markdown_escapes_details(self) -> None:
         data = broken(lambda d: d["games"][1].update(detail="| <b>x</b> `y`"))
         text = render_markdown(validate(data))
         self.assertIn("\\| \\<b\\>x\\</b\\> \\`y\\`", text)
-        self.assertIn("### alice/sample", text)
+        self.assertIn("### alice/01-verilog-legal-min", text)
         self.assertIn("2 局: 1 勝 1 敗 0 分", text)
 
     def test_markdown_numbers_games_in_results_order(self) -> None:

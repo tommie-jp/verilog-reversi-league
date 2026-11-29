@@ -1,6 +1,7 @@
 // Verilator のテストベンチ。審判から見ると「標準入出力で RUP を話すプログラム」になる。
 //
 // - 標準入力から 1 行読み、UART のビット (115200 bps, 8N1) にして DUT の uart_rx に入れる
+//   改行は届いたとおりに送る。RUP の改行は CR+LF なので、手で試すときも CR+LF で送る
 // - DUT の uart_tx のビットを読んでバイトに戻し、1 行そろったら標準出力に出す
 // - 返事が要る行 (SB・MO・PA・PI・VE・CA・X*) を送ったら、返事の行が来るまで
 //   クロックを進める。返事までのクロック数が上限を超えたら、時間切れとして終わる
@@ -204,9 +205,12 @@ int main(int argc, char** argv) {
     Bench bench;
     std::string input;
     while (std::getline(std::cin, input)) {
-        if (!input.empty() && input.back() == '\r') input.pop_back();
+        // 改行は届いたとおりに送る (CR+LF なら CR+LF、LF だけなら LF だけ)。
+        // 審判は CR+LF で送る。LF だけの行は RUP の違反で、CPU が -00 を返すかを試せる
+        const bool has_cr = !input.empty() && input.back() == '\r';
+        if (has_cr) input.pop_back();
         const bool needs_reply = NeedsReply(input);
-        bench.Send(input + "\r\n");
+        bench.Send(input + (has_cr ? "\r\n" : "\n"));
 
         while (bench.Sending()) {
             const std::string line = bench.Tick();

@@ -5,7 +5,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { BLACK, WHITE, EMPTY, initialBoard, parseMoves, replay, count } = require("../../league/replay.js");
 
-// test--bot/highest (黒) 対 tommie-jp/sample (白)。審判の記録では 49-15、61 手 (58 手目がパス)
+// test--bot/highest (黒) 対 tommie-jp/01-verilog-legal-min (白)。審判の記録では 49-15、61 手 (58 手目がパス)
 const REAL_GAME =
   "e6 f4 g3 g4 g5 h2 c4 d6 d7 c3 f5 b4 a4 h4 h3 a5 a6 c5 b6 c6 b7 e3 h5 f6 e7 d3 b5 g6 f7 h6 f3 e2 b3 a3 " +
   "g2 f1 f2 e1 d2 c1 c2 b2 a2 a7 a8 c7 d8 g7 g8 h7 h1 g1 h8 b8 c8 e8 f8 pass d1 b1 a1";
