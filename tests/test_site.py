@@ -122,6 +122,22 @@ class RenderTest(unittest.TestCase):
                     g[color] = "alice/a_x"
         self.assertIn("alice/a\\_x", render_summary(make_round(SHA, DATE, results), REPO))
 
+    def test_history_shows_the_record_of_moves(self) -> None:
+        from tests.helpers import first_legal_game
+
+        results = copy.deepcopy(RESULTS)
+        results["version"] = 2
+        results["games"] = [first_legal_game(g["black"], g["white"]) for g in RESULTS["games"]]
+        results["games"][0]["moves"][-1] = "pass"
+        page = render_history(add_round(empty_history(), make_round(SHA, DATE, results)), REPO)
+        self.assertIn("棋譜", page)
+        self.assertIn('<li class="b">', page)
+        self.assertIn('<li class="w">', page)
+        self.assertIn("パス", page)
+
+    def test_version_1_games_have_no_record(self) -> None:
+        self.assertIn("棋譜を記録していない", render_history(history(), REPO))
+
     def test_write_site_makes_all_files(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "site"

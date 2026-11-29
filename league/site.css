@@ -115,3 +115,28 @@ details[open] summary { border-bottom: 1px solid var(--line); }
 details > section { padding: 16px 16px 0; margin-bottom: 16px; }
 
 footer.wrap { color: var(--muted); font-size: 0.8rem; padding-top: 8px; padding-bottom: 32px; border-top: 1px solid var(--line); }
+
+tr.has-extra td { border-bottom: none; }
+tr.extra td { padding-top: 0; white-space: normal; }
+.kifu summary { padding: 0 0 0 2.2em; font-weight: 400; font-size: 0.85rem; color: var(--link); }
+details.kifu { border: none; background: none; margin: 0; }
+details.kifu[open] summary { border-bottom: none; }
+.kifu ol {
+  list-style: none;
+  margin: 8px 0 4px;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(4.2rem, 1fr));
+  gap: 2px 8px;
+  max-width: min(44rem, calc(100vw - 140px));
+  counter-reset: ply;
+  font-family: "DejaVu Sans Mono", ui-monospace, monospace;
+  font-size: 0.85rem;
+}
+.kifu li { counter-increment: ply; display: flex; align-items: center; gap: 4px; }
+.kifu li::before { content: counter(ply); min-width: 1.8em; text-align: right; color: var(--muted); font-size: 0.7rem; }
+.kifu i { display: inline-block; width: 0.75em; height: 0.75em; border-radius: 50%; }
+.kifu .b i { background: #111; border: 1px solid #555; }
+.kifu .w i { background: #fff; border: 1px solid #888; }
+.kifu ol, .kifu-text { margin-left: 2.2em; }
+.kifu-text { margin-top: 0; margin-bottom: 4px; max-width: min(44rem, calc(100vw - 140px)); word-break: break-all; color: var(--muted); }

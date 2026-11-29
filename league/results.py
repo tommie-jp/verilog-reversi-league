@@ -18,7 +18,9 @@ from typing import Any
 
 from league.referee import REASONS
 
-RESULTS_VERSION = 1
+# version 1 は棋譜 (moves) なし。読むことはできるが、新しく作るのは version 2
+RESULTS_VERSION = 2
+SUPPORTED_VERSIONS = (1, 2)
 MAX_GAMES = 2000
 MAX_DETAIL_CHARS = 200
 MAX_PLIES = 128
@@ -28,6 +30,10 @@ MAX_PLAYERS = 1000
 # 参加者の CPU は <GitHub ID>/<CPU 名>、参考の相手は ref/<名前>
 PLAYER_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[a-z0-9][a-z0-9_-]{0,31}", re.ASCII)
 WINNERS = ("black", "white", "draw")
+# 棋譜の 1 手は RUP の座標 (a1〜h8) か、パスの "pass"
+MOVE_PATTERN = re.compile(r"[a-h][1-8]|pass", re.ASCII)
+GAME_KEYS = frozenset({"black", "white", "winner", "reason", "detail", "black_discs", "white_discs", "plies"})
+GAME_KEYS_WITH_MOVES = GAME_KEYS | {"moves"}
 KINDS = ("hdl", "reference")
 
 REASON_TEXT = {
@@ -58,11 +64,21 @@ def _check_detail(value: Any) -> None:
     _require(all(ch.isprintable() for ch in value), "detail に表示できない文字がある")
 
 
+def _check_moves(game: dict[str, Any]) -> None:
+    moves = game["moves"]
+    _require(isinstance(moves, list) and len(moves) == game["plies"], "moves が手数 (plies) と合わない")
+    _require(
+        all(isinstance(move, str) and MOVE_PATTERN.fullmatch(move) is not None for move in moves),
+        "moves に手の形でないものがある",
+    )
+
+
 def validate(data: Any) -> dict[str, Any]:
     """結果の JSON を確かめる。形か値が違えば ResultsError。"""
     _require(isinstance(data, dict), "一番外が object でない")
     _require(set(data) == {"version", "challengers", "players", "games"}, "一番外の項目が違う")
-    _require(data["version"] == RESULTS_VERSION, "version が違う")
+    _require(data["version"] in SUPPORTED_VERSIONS, "version が違う")
+    game_keys = GAME_KEYS_WITH_MOVES if data["version"] >= 2 else GAME_KEYS
 
     players = data["players"]
     _require(isinstance(players, dict) and 0 < len(players) <= MAX_PLAYERS, "players が違う")
@@ -79,10 +95,7 @@ def validate(data: Any) -> dict[str, Any]:
     _require(isinstance(games, list) and len(games) <= MAX_GAMES, "games が違う")
     for game in games:
         _require(isinstance(game, dict), "game が object でない")
-        _require(
-            set(game) == {"black", "white", "winner", "reason", "detail", "black_discs", "white_discs", "plies"},
-            "game の項目が違う",
-        )
+        _require(set(game) == game_keys, "game の項目が違う")
         _require(game["black"] in players and game["white"] in players, "game のプレイヤーが players にない")
         _require(game["black"] != game["white"], "同じプレイヤーどうしの game がある")
         _require(game["winner"] in WINNERS, "winner が違う")
@@ -91,6 +104,8 @@ def validate(data: Any) -> dict[str, Any]:
         _require(_is_int(game["black_discs"], 0, 64) and _is_int(game["white_discs"], 0, 64), "石の数が違う")
         _require(game["black_discs"] + game["white_discs"] <= 64, "石の数の合計が 64 を超える")
         _require(_is_int(game["plies"], 0, MAX_PLIES), "plies が違う")
+        if "moves" in game_keys:
+            _check_moves(game)
     return data
 
 

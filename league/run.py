@@ -24,7 +24,7 @@ from pathlib import Path
 from league.entries import all_active_cpus
 from league.opponents import REFERENCE_OPPONENTS
 from league.referee import GameResult, play_game
-from league.results import MAX_DETAIL_CHARS
+from league.results import MAX_DETAIL_CHARS, RESULTS_VERSION
 
 REFERENCE_PREFIX = "ref/"
 DEFAULT_MAX_CLOCKS = 27_000_000  # 1 手 1 秒 (27 MHz)
@@ -76,6 +76,7 @@ def game_record(result: GameResult) -> dict[str, object]:
         "black_discs": result.black_discs,
         "white_discs": result.white_discs,
         "plies": len(result.moves),
+        "moves": list(result.moves),
     }
 
 
@@ -120,7 +121,7 @@ def play_pairs(pairs: list[Pair], challengers: list[Contestant], everyone: list[
         )
         games.append(game_record(result))
     players = {c.name: c.kind for c in everyone}
-    return {"version": 1, "challengers": [c.name for c in challengers], "players": players, "games": games}
+    return {"version": RESULTS_VERSION, "challengers": [c.name for c in challengers], "players": players, "games": games}
 
 
 def run_league(challengers: list[Contestant], opponents: list[Contestant]) -> dict[str, object]:

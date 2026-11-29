@@ -40,6 +40,26 @@ def broken(change) -> dict:
     return data
 
 
+V2 = {
+    "version": 2,
+    "challengers": ["alice/sample"],
+    "players": {"alice/sample": "hdl", "ref/random": "reference"},
+    "games": [
+        {
+            "black": "alice/sample",
+            "white": "ref/random",
+            "winner": "white",
+            "reason": "timeout",
+            "detail": "",
+            "black_discs": 4,
+            "white_discs": 1,
+            "plies": 2,
+            "moves": ["f5", "pass"],
+        }
+    ],
+}
+
+
 class ResultsTest(unittest.TestCase):
     def test_good_results_pass(self) -> None:
         self.assertEqual(validate(copy.deepcopy(GOOD)), GOOD)
@@ -61,6 +81,24 @@ class ResultsTest(unittest.TestCase):
         for name, change in cases.items():
             with self.subTest(name=name), self.assertRaises(ResultsError):
                 validate(broken(change))
+
+    def test_version_2_results_with_moves_pass(self) -> None:
+        validate(copy.deepcopy(V2))
+
+    def test_bad_moves_are_rejected(self) -> None:
+        cases = {
+            "棋譜が無い": lambda d: d["games"][0].pop("moves"),
+            "マスの形": lambda d: d["games"][0]["moves"].__setitem__(0, "z9"),
+            "手数と合わない": lambda d: d["games"][0]["moves"].append("pass"),
+            "文字列でない手": lambda d: d["games"][0]["moves"].__setitem__(0, 5),
+            "version 1 に棋譜": lambda d: d.update(version=1),
+            "知らない version": lambda d: d.update(version=3),
+        }
+        for name, change in cases.items():
+            data = copy.deepcopy(V2)
+            change(data)
+            with self.subTest(name=name), self.assertRaises(ResultsError):
+                validate(data)
 
     def test_standings(self) -> None:
         total = standings(GOOD, "alice/sample")

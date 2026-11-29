@@ -113,14 +113,19 @@ def rate(row: dict[str, Any]) -> str:
     return f"{row['points'] / row['games'] * 100:.1f}%" if row["games"] else "—"
 
 
-def table(headers: list[str], rows: list[list[str]], numeric_from: int = 99) -> str:
-    """セルの中身は呼ぶ側で escape 済みの HTML。numeric_from 列目からは右寄せ。"""
+def table(headers: list[str], rows: list[list[str]], numeric_from: int = 99, extras: list[str] | None = None) -> str:
+    """セルの中身は呼ぶ側で escape 済みの HTML。numeric_from 列目からは右寄せ。
+
+    extras を渡すと、各行の下に表の幅いっぱいの行を足して、その HTML を置く (空文字なら足さない)。
+    """
     head = "".join(f'<th{" class=num" if i >= numeric_from else ""}>{h}</th>' for i, h in enumerate(headers))
-    body = "".join(
-        "<tr>" + "".join(f'<td{" class=num" if i >= numeric_from else ""}>{c}</td>' for i, c in enumerate(row)) + "</tr>"
-        for row in rows
-    )
-    return f'<div class="scroll"><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>'
+    body = []
+    for row, extra in zip(rows, extras or [""] * len(rows)):
+        cells = "".join(f'<td{" class=num" if i >= numeric_from else ""}>{c}</td>' for i, c in enumerate(row))
+        body.append(f'<tr class="has-extra">{cells}</tr>' if extra else f"<tr>{cells}</tr>")
+        if extra:
+            body.append(f'<tr class="extra"><td colspan="{len(headers)}">{extra}</td></tr>')
+    return f'<div class="scroll"><table><thead><tr>{head}</tr></thead><tbody>{"".join(body)}</tbody></table></div>'
 
 
 # ---- 各節 ----
@@ -203,6 +208,19 @@ def winner_text(game: dict[str, Any], kinds: dict[str, str], repo: str) -> str:
     return player_link(game[game["winner"]], kinds[game[game["winner"]]], repo)
 
 
+def kifu_cell(game: dict[str, Any]) -> str:
+    """棋譜を開いて見る欄。1 手ずつの並び (黒・白の印つき) と、パスを除いた続け書きの文字列。"""
+    items = "".join(
+        f'<li class="{"b" if i % 2 == 0 else "w"}"><i></i>{escape("パス" if move == "pass" else move)}</li>'
+        for i, move in enumerate(game["moves"])
+    )
+    text = "".join(move for move in game["moves"] if move != "pass")
+    return (
+        f'<details class="kifu"><summary>棋譜 ({len(game["moves"])} 手)</summary>'
+        f'<ol>{items}</ol><p class="kifu-text"><code>{escape(text)}</code></p></details>'
+    )
+
+
 def games_section(results: Results, repo: str, title: str = "対局の一覧") -> str:
     kinds = results["players"]
     rows = []
@@ -221,11 +239,14 @@ def games_section(results: Results, repo: str, title: str = "対局の一覧") -
                 str(game["plies"]),
             ]
         )
+    has_moves = results["version"] >= 2
+    extras = [kifu_cell(game) for game in results["games"]] if has_moves else None
+    note = "棋譜は各局の下の「棋譜」を開くと見られる。手数にはパスを含み、続け書きの棋譜はパスを除いたもの。"
     return "\n".join(
         [
             f"<h2>{escape(title)}</h2>",
-            '<p class="note">石は「黒-白」。手数にはパスを含む。</p>',
-            table(["#", "黒 (先手)", "白 (後手)", "石", "勝ち", "終わり方", "手数"], rows),
+            f'<p class="note">石は「黒-白」。{note if has_moves else "この回は棋譜を記録していない。"}</p>',
+            table(["#", "黒 (先手)", "白 (後手)", "石", "勝ち", "終わり方", "手数"], rows, extras=extras),
         ]
     )
 
