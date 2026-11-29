@@ -45,7 +45,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y verilator
-          scripts/versions.sh
+          scripts/versions.sh --check
 
       # PR で通した lint を、main に入ったあとにもう一度かける (lint が強くなったときに古い投稿も見る)
       - name: 全員の対戦に出す CPU を lint にかけ、プログラムにする

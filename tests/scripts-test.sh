@@ -79,6 +79,19 @@ expect_failure "new-entry: ID の形でないものを断る" "GitHub ID の形�
 expect_success "versions: OS と道具の版を出す" scripts/versions.sh
 expect_true "versions: Verilator と Yosys の版が出る" grep -qzE 'Verilator: +Verilator [0-9].*Yosys: +Yosys [0-9]' "$work/out.log"
 
+# versions.sh --check: CI の版の記録と比べる
+actual_yosys=$(yosys -V | awk '{print $2; exit}')
+echo "yosys=$actual_yosys" >"$work/same.txt"
+echo "yosys=0.0-wrong" >"$work/other.txt"
+expect_success "versions: 記録と同じなら警告を出さない" env CI_VERSIONS_FILE="$work/same.txt" scripts/versions.sh --check
+expect_true "versions: 記録と同じと出る" grep -qF "CI の版の記録 (docker/ci-versions.txt) と同じ" "$work/out.log"
+expect_true "versions: 同じなら警告の行が無い" bash -c "! grep -qF '警告' '$work/out.log'"
+expect_success "versions: 記録と違っても止まらない" env CI_VERSIONS_FILE="$work/other.txt" scripts/versions.sh --check
+expect_true "versions: 記録と違えば警告を出す" grep -qF "警告: yosys の版が CI の記録と違います (ここ: $actual_yosys、記録: 0.0-wrong)" "$work/out.log"
+expect_success "versions: CI の中では注釈にする" env GITHUB_ACTIONS=true CI_VERSIONS_FILE="$work/other.txt" scripts/versions.sh --check
+expect_true "versions: 注釈の形で出る" grep -qF "::warning title=道具の版が記録と違う::yosys" "$work/out.log"
+expect_failure "versions: 知らない引数を断る" "使い方" scripts/versions.sh --bad
+
 # check.sh (見本の CPU のまま、最後まで通る)
 expect_success "check: 見本の CPU のまま通る" scripts/check.sh
 expect_true "check: 結果の表を出す" grep -qF "### $ME/01-verilog-legal-min" "$work/out.log"

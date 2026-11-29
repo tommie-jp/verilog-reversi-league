@@ -1,0 +1,8 @@
+# CI (GitHub Actions の ubuntu-26.04) に apt で入る道具の版の記録。2026-11-30 に CI の表示で確かめた。
+# scripts/versions.sh --check が、CI と Docker (scripts/in-ci-env.sh) の両方でこの記録と比べ、
+# 違えば警告を出す。CI の側で警告が出たら、この記録と docker/Dockerfile を CI の今の版に合わせる。
+# 形は <名前>=<版>。名前は scripts/versions.sh の actual_version にあるもの。
+os=ubuntu 26.04
+verilator=5.032
+yosys=0.52
+riscv-gcc=14.2.0
