@@ -6,9 +6,10 @@
 {
     readonly UPSTREAM_REPO="tommie-jp/verilog-reversi-league"
     readonly TOP_MODULE="reversi_top"
-    readonly SAMPLE_DIR="examples/sample"
+    readonly EXAMPLES_DIR="examples"
+    readonly SAMPLE_DIR="$EXAMPLES_DIR/01-sample"
     readonly BUILD_DIR="build"
-    readonly CPU_NAME_REGEX='^[a-z0-9][a-z0-9_-]{0,31}$'
+    readonly CPU_NAME_REGEX='^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$'
 }
 
 die() {
@@ -55,7 +56,7 @@ resolve_cpus() {
     local name
     for name in "$@"; do
         [[ "$name" =~ $CPU_NAME_REGEX ]] ||
-            die "CPU 名「$name」は使えません。英小文字・数字・- と _ で、32 文字までにしてください"
+            die "CPU 名「$name」は使えません。英数字・- と _ で、32 文字までにしてください"
         [[ -d "entries/$id/$name/src" ]] || die "entries/$id/$name/src がありません"
         printf '%s\n' "$name"
     done

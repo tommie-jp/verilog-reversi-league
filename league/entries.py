@@ -31,7 +31,7 @@ CONFIG_NAME = "league.toml"
 MAX_ACTIVE_CPUS = 3
 
 ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}", re.ASCII)
-CPU_NAME_PATTERN = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}", re.ASCII)
+CPU_NAME_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,31}", re.ASCII)
 # 参考の相手 (ref/<名前>) と見分けがつかなくなるので、参加者の ID には使わせない
 RESERVED_IDS = frozenset({"ref"})
 
@@ -83,6 +83,7 @@ def load_cpus(owner: str, root: Path = Path(".")) -> list[Cpu]:
         raise EntryError(f"{config_path} に [cpus.<CPU 名>] が 1 つもありません")
 
     cpus = [_parse_cpu(owner, name, value, config_path) for name, value in table.items()]
+    _check_case_collision([cpu.name for cpu in cpus], config_path)
     for cpu in cpus:
         if not cpu.sources(root):
             raise EntryError(f"{cpu.directory(root)}/src/ に .v のファイルがありません")
@@ -95,10 +96,21 @@ def load_cpus(owner: str, root: Path = Path(".")) -> list[Cpu]:
     return cpus
 
 
+def _check_case_collision(names: list[str], config_path: Path) -> None:
+    """大文字と小文字だけが違う名前を断る。macOS や Windows では、同じディレクトリになってしまう。"""
+    seen: dict[str, str] = {}
+    for name in names:
+        other = seen.setdefault(name.lower(), name)
+        if other != name:
+            raise EntryError(
+                f"{config_path} の CPU 名「{other}」と「{name}」は、大文字と小文字しか違いません。別の名前にしてください"
+            )
+
+
 def _parse_cpu(owner: str, name: str, value: object, config_path: Path) -> Cpu:
     if not CPU_NAME_PATTERN.fullmatch(name):
         raise EntryError(
-            f"{config_path} の CPU 名「{name}」は使えません。英小文字・数字・- と _ で、32 文字までにしてください"
+            f"{config_path} の CPU 名「{name}」は使えません。英数字・- と _ で、32 文字までにしてください"
         )
     if not isinstance(value, dict) or set(value) != {"active"} or not isinstance(value["active"], bool):
         raise EntryError(f"{config_path} の [cpus.{name}] には active = true か false の 1 行だけを書いてください")

@@ -13,7 +13,9 @@ Verilog で書いたリバーシの CPU どうしを、GitHub Actions の中の�
 - `scripts/` — 参加者が手元で使うスクリプト (置き場所の作成・lint・対局・合成・PR を出す)。使い方は [03-参加の手順.md](docs/03-参加の手順.md)
 - `league/` — 審判・規則・参考の相手・投稿の設定 (`league.toml`) の読み込み・禁止の書き方の検査・結果の検証 (Python)
 - `harness/` — Verilator のテストベンチ。標準入出力の RUP の行と、DUT の UART のビットをつなぐ
-- `examples/sample/` — 見本の CPU (合法手を打つだけ)。`scripts/new-entry.sh` で参加者の置き場所に写る
+- `examples/NN-名前/` — 見本の CPU。どれも合法手のうち番号が一番小さい手を打つ
+  - `01-sample/` — 回路だけで書いたもの。`scripts/new-entry.sh` で参加者の置き場所に写る
+  - `02-darkriscv-legal-min/` — DarkRISC-V の上で、gcc でコンパイルした C のプログラムを動かすもの
 - `entries/<ID>/` — 投稿。`league.toml` で対戦に出す CPU を選ぶ (3 つまで)
 - `tests/` — 試験。`python3 -m unittest discover -s tests -t .` と `tests/scripts-test.sh`
 - `.github/workflows/` — `lint.yml` (markdownlint・shellcheck・試験)、`battle.yml` (対戦、読み取り専用)、`publish.yml` (結果を PR にコメント)。

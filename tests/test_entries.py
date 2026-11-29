@@ -66,7 +66,7 @@ class EntriesTest(unittest.TestCase):
         for text in (
             '[cpus.a]\nactive = "yes"\n',
             "[cpus.a]\nactive = true\nextra = 1\n",
-            "[cpus.A]\nactive = true\n",
+            '[cpus."a.b"]\nactive = true\n',
             "[other]\nx = 1\n",
             "[cpus.a\n",
             "",
@@ -74,6 +74,22 @@ class EntriesTest(unittest.TestCase):
             self.write_config("alice", text)
             with self.subTest(text=text), self.assertRaises(EntryError):
                 load_cpus("alice", self.root)
+
+    def test_uppercase_cpu_name_is_accepted(self) -> None:
+        self.make_cpu("alice", "Dark-RISC-V")
+        self.write_config("alice", "[cpus.Dark-RISC-V]\nactive = true\n")
+
+        names = [cpu.name for cpu in active_cpus("alice", self.root)]
+
+        self.assertEqual(names, ["Dark-RISC-V"])
+
+    def test_names_differing_only_in_case_are_rejected(self) -> None:
+        for name in ("fast", "Fast"):
+            self.make_cpu("alice", name)
+        self.write_config("alice", "[cpus.fast]\nactive = true\n[cpus.Fast]\nactive = false\n")
+
+        with self.assertRaisesRegex(EntryError, "大文字と小文字しか違いません"):
+            load_cpus("alice", self.root)
 
     def test_bad_owner_is_rejected(self) -> None:
         for owner in ("../alice", "alice\n", "ref"):

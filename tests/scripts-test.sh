@@ -87,6 +87,7 @@ expect_true "new-cpu: 3 つ目までは active = true" [ "$(python3 -m league.en
 expect_true "new-cpu: 4 つ目は active = false" grep -qzF $'[cpus.v4]\nactive = false' "$config"
 expect_failure "new-cpu: 同じ名前を断る" "もうあります" scripts/new-cpu.sh v2
 expect_failure "new-cpu: 使えない名前を断る" "使えません" scripts/new-cpu.sh "Bad Name"
+expect_success "new-cpu: 大文字の入った名前で作る" scripts/new-cpu.sh Upper-Case
 
 cp "$config" "$work/league.toml"
 sed -i 's/active = false/active = true/' "$config"
@@ -114,6 +115,35 @@ cp "$work/good.v" "$src"
 expect_success "synth: 見本の CPU は収まる" scripts/synth.sh v2
 expect_failure "synth: LUT の上限を超えたら断る" "を超えています" env LUT_LIMIT=10 scripts/synth.sh v2
 expect_true "synth: 途中のファイルを残さない" [ -z "$(git status --porcelain -- . ':!entries' ':!build')" ]
+
+# 見本の 02-darkriscv-legal-min (C で書いたプログラムを DarkRISC-V で動かす CPU)
+dark="$entry/dark"
+expect_failure "new-cpu: 無い見本を断る" "がありません" scripts/new-cpu.sh --example ../entries dark
+expect_success "new-cpu: 見本を選んで作る" scripts/new-cpu.sh --example 02-darkriscv-legal-min dark
+expect_success "darkriscv: lint に通る" scripts/lint.sh dark
+expect_success "darkriscv: 収まる" scripts/synth.sh dark
+expect_true "darkriscv: ROM と RAM がブロック RAM に載る" grep -qE '^ブロック RAM: [1-9][0-9]* / 26$' "$work/out.log"
+expect_failure "synth: ブロック RAM の上限を超えたら断る" "を超えています" env BSRAM_LIMIT=1 scripts/synth.sh dark
+expect_success "darkriscv: 見本の sample と同じ相手と打つ" scripts/match.sh -o ref/greedy -o ref/random dark sample
+same_moves() {
+    python3 - "build/$ME/match.json" <<'EOF'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as f:
+    games = json.load(f)["games"]
+half = len(games) // 2
+sys.exit(0 if half > 0 and all(a["moves"] == b["moves"] for a, b in zip(games[:half], games[half:])) else 1)
+EOF
+}
+expect_true "darkriscv: 見本の sample と 1 手残らず同じ手を打つ" same_moves
+# rom.v が fw/main.c から作ったものと同じか。gcc の版が違うと中身も変わるので、道具があるときだけ確かめる
+if command -v riscv64-unknown-elf-gcc >/dev/null 2>&1; then
+    expect_success "darkriscv: fw/ をコンパイルし直せる" make -C "$dark/fw" BUILD="$work/fw" ROM="$work/rom.v"
+    expect_true "darkriscv: rom.v は fw/main.c から作ったものと同じ" cmp -s "$work/rom.v" "$dark/src/rom.v"
+else
+    echo "skip - darkriscv: riscv64-unknown-elf-gcc が無いので、rom.v の作り直しは確かめない"
+fi
 
 # match.sh: 何も答えない CPU は時間切れで負ける
 cat >"$src" <<'EOF'
