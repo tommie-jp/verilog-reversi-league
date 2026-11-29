@@ -14,7 +14,11 @@ from league.board import BLACK, WHITE, Board, bits_to_indices, other, parse_squa
 # (局面, 自分の色, 合法手のマスの番号の並び) から、打つマスの番号を選ぶ
 Chooser = Callable[[Board, str, list[int]], int]
 
-CAPABILITIES = "PI VE CA SB SW MO PA BO EB EW ED"
+# BO は受け取っても何もしないので、一覧には入れない
+CAPABILITIES = "PI VE CA SB SW MO PA EB EW ED"
+
+
+LINE_END = b"\r\n"
 
 
 class Player:
@@ -24,6 +28,7 @@ class Player:
         self._out = out
         self._board = Board.initial()
         self._color = BLACK
+        self._playing = False  # 対局中 (SB・SW から EB・EW・ED まで)
 
     def _send(self, line: str) -> None:
         self._out.write(line + "\r\n")
@@ -38,27 +43,40 @@ class Player:
         self._board = self._board.play(self._color, index)
         self._send("MO" + square_name(index))
 
+    def handle_raw(self, raw: bytes) -> None:
+        """届いた 1 行 (改行を含むバイトの並び) に答える。改行が CR+LF でない行と、行の中に CR がある行は違反。"""
+        body = raw[: -len(LINE_END)]
+        if not raw.endswith(LINE_END) or b"\r" in body:
+            self._send("-00")
+            return
+        self.handle(body.decode("ascii", errors="replace"))
+
     def handle(self, line: str) -> None:
         """審判から届いた 1 行 (CR+LF を除いたもの) に答える。"""
         if line == "":
             return
         if line in ("SB", "SW"):
+            self._playing = True
             self._board = Board.initial()
             self._color = BLACK if line == "SB" else WHITE
             if line == "SB":
                 self._move()
         elif line.startswith("MO") and (index := parse_square(line[2:])) is not None:
-            self._board = self._board.play(other(self._color), index)
-            self._move()
+            if self._playing:  # 対局中でないときの MO・PA は黙って捨てる
+                self._board = self._board.play(other(self._color), index)
+                self._move()
         elif line == "PA":
-            self._move()
+            if self._playing:
+                self._move()
         elif line == "PI":
             self._send("+PI")
         elif line == "VE":
             self._send("+VE02" + self._name)
         elif line == "CA":
             self._send("+CA " + CAPABILITIES)
-        elif line in ("EB", "EW", "ED") or line.startswith("BO"):
+        elif line in ("EB", "EW", "ED"):
+            self._playing = False
+        elif line.startswith("BO"):
             pass
         else:
             self._send("-00")
@@ -67,5 +85,5 @@ class Player:
 def run(name: str, choose: Chooser) -> None:
     """標準入力が閉じるまで、1 行ずつ読んで答える。"""
     player = Player(name, choose, sys.stdout)
-    for raw in sys.stdin:
-        player.handle(raw.rstrip("\r\n"))
+    for raw in sys.stdin.buffer:
+        player.handle_raw(raw)

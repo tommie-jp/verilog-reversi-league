@@ -66,24 +66,24 @@ config="$entry/league.toml"
 # new-entry.sh
 expect_success "new-entry: ブランチと置き場所を作る" scripts/new-entry.sh
 expect_true "new-entry: entry/$ME に移る" [ "$(git branch --show-current)" = "entry/$ME" ]
-expect_true "new-entry: 見本の CPU を写す" [ -f "$entry/sample/src/reversi_top.v" ]
-expect_true "new-entry: league.toml で sample を出す" grep -qF "[cpus.sample]" "$config"
-echo "// 自分で書いた" >>"$entry/sample/src/reversi_top.v"
+expect_true "new-entry: 見本の CPU を写す" [ -f "$entry/01-verilog-legal-min/src/reversi_top.v" ]
+expect_true "new-entry: league.toml で 01-verilog-legal-min を出す" grep -qF "[cpus.01-verilog-legal-min]" "$config"
+echo "// 自分で書いた" >>"$entry/01-verilog-legal-min/src/reversi_top.v"
 expect_success "new-entry: 2 回目も通る" scripts/new-entry.sh
-expect_true "new-entry: 既にあるファイルを上書きしない" grep -qF "自分で書いた" "$entry/sample/src/reversi_top.v"
+expect_true "new-entry: 既にあるファイルを上書きしない" grep -qF "自分で書いた" "$entry/01-verilog-legal-min/src/reversi_top.v"
 expect_failure "new-entry: ID の形でないものを断る" "GitHub ID の形ではありません" env ME="../evil" scripts/new-entry.sh
 
 # check.sh (見本の CPU のまま、最後まで通る)
 expect_success "check: 見本の CPU のまま通る" scripts/check.sh
-expect_true "check: 結果の表を出す" grep -qF "### $ME/sample" "$work/out.log"
+expect_true "check: 結果の表を出す" grep -qF "### $ME/01-verilog-legal-min" "$work/out.log"
 expect_true "check: LUT の数を出す" grep -qE '^LUT: [0-9]+ / 8640$' "$work/out.log"
 expect_true "check: 作ったプログラムは git に入らない" [ -z "$(git status --porcelain -- build)" ]
 
 # new-cpu.sh と、対戦に出す数の上限
 expect_success "new-cpu: 2 つ目を作る" scripts/new-cpu.sh v2
-expect_success "new-cpu: 自分の CPU から写して 3 つ目を作る" scripts/new-cpu.sh --from sample v3
+expect_success "new-cpu: 自分の CPU から写して 3 つ目を作る" scripts/new-cpu.sh --from 01-verilog-legal-min v3
 expect_success "new-cpu: 4 つ目を作る" scripts/new-cpu.sh v4
-expect_true "new-cpu: 3 つ目までは active = true" [ "$(python3 -m league.entries active "$ME" | tr '\n' ' ')" = "sample v2 v3 " ]
+expect_true "new-cpu: 3 つ目までは active = true" [ "$(python3 -m league.entries active "$ME" | tr '\n' ' ')" = "01-verilog-legal-min v2 v3 " ]
 expect_true "new-cpu: 4 つ目は active = false" grep -qzF $'[cpus.v4]\nactive = false' "$config"
 expect_failure "new-cpu: 同じ名前を断る" "もうあります" scripts/new-cpu.sh v2
 expect_failure "new-cpu: 使えない名前を断る" "使えません" scripts/new-cpu.sh "Bad Name"
@@ -124,7 +124,7 @@ expect_success "darkriscv: lint に通る" scripts/lint.sh dark
 expect_success "darkriscv: 収まる" scripts/synth.sh dark
 expect_true "darkriscv: ROM と RAM がブロック RAM に載る" grep -qE '^ブロック RAM: [1-9][0-9]* / 26$' "$work/out.log"
 expect_failure "synth: ブロック RAM の上限を超えたら断る" "を超えています" env BSRAM_LIMIT=1 scripts/synth.sh dark
-expect_success "darkriscv: 見本の sample と同じ相手と打つ" scripts/match.sh -o ref/greedy -o ref/random dark sample
+expect_success "darkriscv: 見本の 01-verilog-legal-min と同じ相手と打つ" scripts/match.sh -o ref/greedy -o ref/random dark 01-verilog-legal-min
 same_moves() {
     python3 - "build/$ME/match.json" <<'EOF'
 import json
@@ -136,7 +136,7 @@ half = len(games) // 2
 sys.exit(0 if half > 0 and all(a["moves"] == b["moves"] for a, b in zip(games[:half], games[half:])) else 1)
 EOF
 }
-expect_true "darkriscv: 見本の sample と 1 手残らず同じ手を打つ" same_moves
+expect_true "darkriscv: 見本の 01-verilog-legal-min と 1 手残らず同じ手を打つ" same_moves
 # rom.v が fw/main.c から作ったものと同じか。gcc の版が違うと中身も変わるので、道具があるときだけ確かめる
 if command -v riscv64-unknown-elf-gcc >/dev/null 2>&1; then
     expect_success "darkriscv: fw/ をコンパイルし直せる" make -C "$dark/fw" BUILD="$work/fw" ROM="$work/rom.v"
@@ -178,6 +178,32 @@ sys.exit(0 if checked > 0 else 1)
 EOF
 }
 expect_true "greedy: 参考の相手 ref/greedy と同じ手を選ぶ" same_as_ref_greedy
+
+# RUP の決まり。見本の CPU に行を送り、返事を見る。
+# rup_reply <CPU 名> <送る行 (printf の書式)>: 返事の行を空白でつないで表示する。返事が無くて時間切れなら 2 で終わる
+rup_reply() {
+    local cpu="$1" lines="$2"
+    # shellcheck disable=SC2059
+    printf "$lines" | "build/$ME/$cpu/Vreversi_top" --max-clocks 300000 2>/dev/null | tr -d '\r' | tr '\n' ' '
+    return "${PIPESTATUS[1]}"
+}
+# rup_silent <CPU 名> <送る行>: 最後の行に返事をせず、時間切れになれば真
+rup_silent() {
+    local out status=0
+    out=$(rup_reply "$1" "$2") || status=$?
+    [[ -z "$out" && "$status" -eq 2 ]]
+}
+for cpu in 01-verilog-legal-min dark g3; do
+    expect_true "rup ($cpu): LF だけの行に -00 を返す" [ "$(rup_reply "$cpu" 'PI\n')" = "-00 " ]
+    expect_true "rup ($cpu): 行の中の CR に -00 を返す" [ "$(rup_reply "$cpu" 'PI\rVE\r\n')" = "-00 " ]
+    expect_true "rup ($cpu): 空の行には答えない" [ "$(rup_reply "$cpu" '\r\nPI\r\n')" = "+PI " ]
+    expect_true "rup ($cpu): CA に BO を入れない" [ "$(rup_reply "$cpu" 'CA\r\n')" = "+CA PI VE CA SB SW MO PA EB EW ED " ]
+    expect_true "rup ($cpu): VE の名前は 16 文字まで" grep -qE '^\+VE02[ -~]{0,16} $' <<<"$(rup_reply "$cpu" 'VE\r\n')"
+    expect_true "rup ($cpu): 対局中の MO には手を返す" grep -qE '^MO[a-h][1-8] $' <<<"$(rup_reply "$cpu" 'SW\r\nMOd3\r\n')"
+    expect_true "rup ($cpu): 対局の前の MO は黙って捨てる" rup_silent "$cpu" 'MOd3\r\n'
+    expect_true "rup ($cpu): 対局の前の PA は黙って捨てる" rup_silent "$cpu" 'PA\r\n'
+    expect_true "rup ($cpu): 終局のあとの MO は黙って捨てる" rup_silent "$cpu" 'SW\r\nEB\r\nMOd3\r\n'
+done
 
 # match.sh: 何も答えない CPU は時間切れで負ける
 cat >"$src" <<'EOF'

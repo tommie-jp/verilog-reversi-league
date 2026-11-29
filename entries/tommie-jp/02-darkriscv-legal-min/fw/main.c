@@ -5,10 +5,11 @@
 //
 // RUP の行のうち、次に答える (examples/01-verilog-legal-min と同じ)。
 //   SB・SW         対局の始まり (SB なら最初の手を打つ)
-//   MOxy・PA       相手の手・パス。自分の手を打つ (打てなければ PA)
-//   PI・VE・CA     +PI・+VE02darkriscv-legal-min・+CA ... を返す
-//   EB・EW・ED・BO 何もしない
-//   それ以外       -00 を返す
+//   MOxy・PA       相手の手・パス。自分の手を打つ (打てなければ PA)。対局中でなければ何もしない
+//   PI・VE・CA     +PI・+VE02riscv-min・+CA ... を返す
+//   EB・EW・ED     対局の終わり。返事はしない
+//   BO・空の行     何もしない
+//   それ以外       -00 を返す (改行が CR+LF でない行も)
 //
 // 標準ライブラリは使わない。掛け算・割り算の命令が無い RV32I なので、掛け算と割り算も使わない。
 #include <stdint.h>
@@ -24,6 +25,7 @@
 #define DIRECTIONS 8
 #define HEAD_LEN 4      // 行の頭から覚えておく文字数
 #define MAX_LINE_LEN 127
+#define BAD_LINE (-1)   // 改行が CR+LF でない行
 
 enum { EMPTY = 0, MINE = 1, THEIRS = 2 };
 
@@ -31,6 +33,7 @@ static const int8_t DIR_DX[DIRECTIONS] = {1, -1, 0, 0, 1, -1, 1, -1};
 static const int8_t DIR_DY[DIRECTIONS] = {0, 0, 1, -1, 1, 1, -1, -1};
 
 static uint8_t board[SQUARES];
+static int playing;     // 対局中 (SB・SW から EB・EW・ED まで)
 
 static int uart_getc(void) {
     while (!(UART_STATUS & UART_RX_READY)) {
@@ -53,15 +56,22 @@ static void send_line(const char *text) {
     uart_putc('\n');
 }
 
-// 1 行受け取る。頭の HEAD_LEN 文字を head に入れ、行の長さを返す。CR は読み飛ばす
+// 1 行受け取る。頭の HEAD_LEN 文字を head に入れ、行の長さを返す。
+// 改行は CR+LF だけを認める。LF だけ・CR だけの行なら BAD_LINE を返す
 static int read_line(char head[HEAD_LEN]) {
     int len = 0;
+    int prev_cr = 0;
+    int bad = 0;
     for (;;) {
         int c = uart_getc();
         if (c == '\n') {
-            return len;
+            return (bad || !prev_cr) ? BAD_LINE : len;
         }
-        if (c == '\r') {
+        if (prev_cr) {
+            bad = 1;  // CR のあとに LF 以外が来た
+        }
+        prev_cr = (c == '\r');
+        if (prev_cr) {
             continue;
         }
         if (len < HEAD_LEN) {
@@ -152,25 +162,37 @@ static int is_command(const char *head, int len, char c0, char c1) {
 }
 
 static void handle_line(const char *head, int len) {
-    if (is_command(head, len, 'S', 'B')) {
+    int is_mo = len == 4 && head[0] == 'M' && head[1] == 'O' && head[2] >= 'a' && head[2] <= 'h' &&
+                head[3] >= '1' && head[3] <= '8';
+    int is_pa = is_command(head, len, 'P', 'A');
+    int is_end = len == 2 && head[0] == 'E' && (head[1] == 'B' || head[1] == 'W' || head[1] == 'D');
+
+    if (len == BAD_LINE) {
+        send_line("-00");
+    } else if (is_command(head, len, 'S', 'B')) {
+        playing = 1;
         reset_board(1);
         think_and_reply();
     } else if (is_command(head, len, 'S', 'W')) {
+        playing = 1;
         reset_board(0);
-    } else if (len == 4 && head[0] == 'M' && head[1] == 'O' && head[2] >= 'a' && head[2] <= 'h' &&
-               head[3] >= '1' && head[3] <= '8') {
+    } else if ((is_mo || is_pa) && !playing) {
+        // 対局中でないときの MO・PA は黙って捨てる
+    } else if (is_mo) {
         play(((head[3] - '1') << 3) | (head[2] - 'a'), THEIRS);
         think_and_reply();
-    } else if (is_command(head, len, 'P', 'A')) {
+    } else if (is_pa) {
         think_and_reply();
     } else if (is_command(head, len, 'P', 'I')) {
         send_line("+PI");
     } else if (is_command(head, len, 'V', 'E')) {
-        send_line("+VE02darkriscv-legal-min");
+        send_line("+VE02riscv-min");
     } else if (is_command(head, len, 'C', 'A')) {
-        send_line("+CA PI VE CA SB SW MO PA BO EB EW ED");
-    } else if (len == 0 || (len >= 2 && head[0] == 'B' && head[1] == 'O') ||
-               (len == 2 && head[0] == 'E' && (head[1] == 'B' || head[1] == 'W' || head[1] == 'D'))) {
+        // BO は受け取っても何もしないので、一覧には入れない
+        send_line("+CA PI VE CA SB SW MO PA EB EW ED");
+    } else if (is_end) {
+        playing = 0;
+    } else if (len == 0 || (len >= 2 && head[0] == 'B' && head[1] == 'O')) {
         // 何もしない
     } else {
         send_line("-00");

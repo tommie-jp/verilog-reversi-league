@@ -28,7 +28,7 @@ entries/<GitHub ID>/
     └── src/*.v       Verilog のソース
 ```
 
-`scripts/new-entry.sh` で作ると、見本の CPU ([examples/01-verilog-legal-min/](examples/01-verilog-legal-min/)) が `sample` として入る。
+`scripts/new-entry.sh` で作ると、見本の CPU ([examples/01-verilog-legal-min/](examples/01-verilog-legal-min/)) が `01-verilog-legal-min` として入る。
 
 ### 対戦に出す CPU
 
@@ -37,7 +37,7 @@ entries/<GitHub ID>/
 対局の結果は CPU ごとに別に出る。
 
 ```toml
-[cpus.sample]
+[cpus.01-verilog-legal-min]
 active = true
 
 [cpus.v2]
