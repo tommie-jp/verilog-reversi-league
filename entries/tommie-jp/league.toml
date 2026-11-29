@@ -1,0 +1,6 @@
+# 対戦に出す CPU を選ぶ。CPU は entries/<ID>/<CPU 名>/ に置く。
+# active = true の CPU だけが対戦する。true にできるのは 3 つまで。
+# 4 つ目を出したいときは、どれか 1 つを active = false にする (ディレクトリは消さなくてよい)。
+
+[cpus.sample]
+active = true
