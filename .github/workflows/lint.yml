@@ -51,5 +51,8 @@ jobs:
           yosys -V
       - name: Python の試験
         run: python3 -m unittest discover -s tests -t . -v
+      # 棋譜の再生 (league/replay.js) の盤の決まり。Node は GitHub のランナーに最初から入っている
+      - name: JavaScript の試験
+        run: node --test tests/js/*.test.js
       - name: スクリプトの試験
         run: tests/scripts-test.sh

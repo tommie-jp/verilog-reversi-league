@@ -136,7 +136,71 @@ details.kifu[open] summary { border-bottom: none; }
 .kifu li { counter-increment: ply; display: flex; align-items: center; gap: 4px; }
 .kifu li::before { content: counter(ply); min-width: 1.8em; text-align: right; color: var(--muted); font-size: 0.7rem; }
 .kifu i { display: inline-block; width: 0.75em; height: 0.75em; border-radius: 50%; }
-.kifu .b i { background: #111; border: 1px solid #555; }
+.kifu .b i { background: #111; border: 1px solid #9a9a9a; }
 .kifu .w i { background: #fff; border: 1px solid #888; }
-.kifu ol, .kifu-text { margin-left: 2.2em; }
 .kifu-text { margin-top: 0; margin-bottom: 4px; max-width: min(44rem, calc(100vw - 140px)); word-break: break-all; color: var(--muted); }
+
+/* 棋譜: 再生の盤と、手の一覧を横に並べる (狭い画面では縦に) */
+.kifu-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px 28px;
+  max-width: calc(100vw - 110px);
+  margin: 8px 0 4px 2.2em;
+}
+.kifu-list { flex: 1 1 18rem; min-width: 0; }
+.kifu-list ol { margin-top: 0; }
+.kifu li { cursor: pointer; border-radius: 4px; }
+.kifu li.is-current { background: color-mix(in srgb, var(--accent) 28%, transparent); }
+
+.replay { width: min(19rem, calc(100vw - 140px)); border-radius: 8px; outline-offset: 4px; }
+.replay:empty { display: none; }
+.rv-board {
+  display: grid;
+  grid-template-columns: 1.1em repeat(8, 1fr);
+  padding: 3px 6px 6px 3px;
+  background: #165c37;
+  border-radius: 8px;
+}
+.rv-label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #cfe3d6;
+  font-family: "DejaVu Sans Mono", ui-monospace, monospace;
+  font-size: 0.65rem;
+  line-height: 1.6;
+}
+.rv-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 1;
+  background: #1f7a4a;
+  border: 1px solid #0e4d2c;
+}
+.rv-disc { width: 80%; height: 80%; border-radius: 50%; }
+.is-black .rv-disc { background: radial-gradient(circle at 35% 30%, #5a5a5a, #0b0b0b); }
+.is-white .rv-disc { background: radial-gradient(circle at 35% 30%, #ffffff, #cbd3cf); }
+.is-flipped .rv-disc { box-shadow: 0 0 0 2px rgba(240, 200, 80, 0.55); }
+.is-last { box-shadow: inset 0 0 0 3px #e8b923; }
+.is-last .rv-disc { box-shadow: none; }
+
+.rv-controls { display: flex; gap: 6px; margin-top: 8px; }
+.rv-button {
+  flex: 1;
+  padding: 3px 0;
+  line-height: 1.4;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 1rem;
+  font-family: "DejaVu Sans", system-ui, sans-serif;
+  cursor: pointer;
+}
+.rv-button:hover { border-color: var(--accent); }
+.rv-slider { width: 100%; margin: 8px 0 0; accent-color: var(--accent); }
+.rv-status { margin: 2px 0 0; font-size: 0.85rem; }
+.rv-score { margin: 0; color: var(--muted); font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 0.85rem; white-space: pre; }

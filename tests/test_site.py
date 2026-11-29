@@ -131,8 +131,11 @@ class RenderTest(unittest.TestCase):
         results["games"][0]["moves"][-1] = "pass"
         page = render_history(add_round(empty_history(), make_round(SHA, DATE, results)), REPO)
         self.assertIn("棋譜", page)
-        self.assertIn('<li class="b">', page)
-        self.assertIn('<li class="w">', page)
+        self.assertIn('<li class="b" data-ply="1">', page)
+        self.assertIn('<li class="w" data-ply="2">', page)
+        moves = " ".join(results["games"][0]["moves"])
+        self.assertIn(f'<div class="replay" data-moves="{moves}">', page)
+        self.assertIn('<script src="replay.js" defer></script>', page)
         self.assertIn("パス", page)
 
     def test_version_1_games_have_no_record(self) -> None:
@@ -142,7 +145,7 @@ class RenderTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "site"
             write_site(history(), REPO, out)
-            for name in ("index.html", "history.html", "history.json", ".nojekyll"):
+            for name in ("index.html", "history.html", "history.json", "style.css", "replay.js", ".nojekyll"):
                 self.assertTrue((out / name).is_file(), name)
 
 

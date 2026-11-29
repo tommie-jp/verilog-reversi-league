@@ -5,6 +5,7 @@
     history.html   過去の総当たりの一覧
     history.json   次の回で取ってきて使う履歴
     style.css      見た目
+    replay.js      棋譜を 1 手ずつ再生する盤
     .nojekyll      Pages に Jekyll を通させない
 
 結果の中の名前や detail は信用しない入力から来るので、HTML に出すときは必ず escape する。
@@ -39,6 +40,7 @@ from league.run import REFERENCE_PREFIX
 SITE_TITLE = "Verilog Reversi League"
 JST = timezone(timedelta(hours=9), "JST")
 STYLE_PATH = Path(__file__).with_name("site.css")
+REPLAY_PATH = Path(__file__).with_name("replay.js")
 REPO_PATTERN = re.compile(r"[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}", re.ASCII)
 SHORT_SHA = 7
 
@@ -209,15 +211,21 @@ def winner_text(game: dict[str, Any], kinds: dict[str, str], repo: str) -> str:
 
 
 def kifu_cell(game: dict[str, Any]) -> str:
-    """棋譜を開いて見る欄。1 手ずつの並び (黒・白の印つき) と、パスを除いた続け書きの文字列。"""
+    """棋譜を開いて見る欄。
+
+    再生の盤 (replay.js が data-moves から作る)、1 手ずつの並び (黒・白の印つき。押すとその局面に飛ぶ)、
+    パスを除いた続け書きの文字列。
+    """
     items = "".join(
-        f'<li class="{"b" if i % 2 == 0 else "w"}"><i></i>{escape("パス" if move == "pass" else move)}</li>'
+        f'<li class="{"b" if i % 2 == 0 else "w"}" data-ply="{i + 1}"><i></i>{escape("パス" if move == "pass" else move)}</li>'
         for i, move in enumerate(game["moves"])
     )
     text = "".join(move for move in game["moves"] if move != "pass")
     return (
-        f'<details class="kifu"><summary>棋譜 ({len(game["moves"])} 手)</summary>'
-        f'<ol>{items}</ol><p class="kifu-text"><code>{escape(text)}</code></p></details>'
+        f'<details class="kifu"><summary>棋譜 ({len(game["moves"])} 手)</summary><div class="kifu-body">'
+        f'<div class="replay" data-moves="{escape(" ".join(game["moves"]))}"></div>'
+        f'<div class="kifu-list"><ol>{items}</ol><p class="kifu-text"><code>{escape(text)}</code></p></div>'
+        "</div></details>"
     )
 
 
@@ -271,6 +279,7 @@ def page(title: str, current: str, body: str, repo: str) -> str:
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{escape(title)} | {SITE_TITLE}</title>
 <link rel="stylesheet" href="style.css">
+<script src="replay.js" defer></script>
 </head>
 <body>
 <header>
@@ -336,6 +345,7 @@ def write_site(history: dict[str, Any], repo: str, out: Path) -> None:
     (out / "history.html").write_text(render_history(history, repo), encoding="utf-8")
     (out / "history.json").write_text(json.dumps(history, ensure_ascii=False) + "\n", encoding="utf-8")
     (out / "style.css").write_text(STYLE_PATH.read_text(encoding="utf-8"), encoding="utf-8")
+    (out / "replay.js").write_text(REPLAY_PATH.read_text(encoding="utf-8"), encoding="utf-8")
     (out / ".nojekyll").write_text("", encoding="utf-8")
 
 
