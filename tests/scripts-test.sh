@@ -1,0 +1,137 @@
+#!/usr/bin/env bash
+# scripts/ の試験。一時ディレクトリに git のリポジトリを作り、必要なものを写して動かす。
+# gh と本家を使う submit.sh・pr-status.sh・sync.sh は試さない。
+#
+# 使い方: tests/scripts-test.sh
+# 要るもの: git・verilator・yosys・python3・C++ コンパイラ
+set -euo pipefail
+
+repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+passed=0
+failed=0
+
+ok() {
+    echo "ok   - $1"
+    passed=$((passed + 1))
+}
+
+ng() {
+    echo "FAIL - $1"
+    failed=$((failed + 1))
+}
+
+# 条件 (コマンド) が成り立つはず
+expect_true() {
+    local name="$1"
+    shift
+    if "$@"; then ok "$name"; else ng "$name"; fi
+}
+
+# 成功するはずのコマンド
+expect_success() {
+    local name="$1"
+    shift
+    if "$@" >"$work/out.log" 2>&1; then ok "$name"; else ng "$name" && cat "$work/out.log"; fi
+}
+
+# 失敗し、出力に決まった文字列が出るはずのコマンド
+expect_failure() {
+    local name="$1" want="$2"
+    shift 2
+    if "$@" >"$work/out.log" 2>&1; then
+        ng "$name (成功してしまった)"
+    elif grep -qF -- "$want" "$work/out.log"; then
+        ok "$name"
+    else
+        ng "$name (「$want」が出ない)" && cat "$work/out.log"
+    fi
+}
+
+# 一時のリポジトリを用意する
+repo="$work/repo"
+mkdir -p "$repo"
+cp -r "$repo_root"/{scripts,league,harness,examples,.gitignore} "$repo/"
+git -C "$repo" init --quiet --initial-branch=main
+git -C "$repo" add .
+git -C "$repo" -c user.name=test -c user.email=test@example.com commit --quiet -m "init"
+cd "$repo"
+
+export ME="alice"
+entry="entries/$ME"
+config="$entry/league.toml"
+
+# new-entry.sh
+expect_success "new-entry: ブランチと置き場所を作る" scripts/new-entry.sh
+expect_true "new-entry: entry/$ME に移る" [ "$(git branch --show-current)" = "entry/$ME" ]
+expect_true "new-entry: 見本の CPU を写す" [ -f "$entry/sample/src/reversi_top.v" ]
+expect_true "new-entry: league.toml で sample を出す" grep -qF "[cpus.sample]" "$config"
+echo "// 自分で書いた" >>"$entry/sample/src/reversi_top.v"
+expect_success "new-entry: 2 回目も通る" scripts/new-entry.sh
+expect_true "new-entry: 既にあるファイルを上書きしない" grep -qF "自分で書いた" "$entry/sample/src/reversi_top.v"
+expect_failure "new-entry: ID の形でないものを断る" "GitHub ID の形ではありません" env ME="../evil" scripts/new-entry.sh
+
+# check.sh (見本の CPU のまま、最後まで通る)
+expect_success "check: 見本の CPU のまま通る" scripts/check.sh
+expect_true "check: 結果の表を出す" grep -qF "### $ME/sample" "$work/out.log"
+expect_true "check: LUT の数を出す" grep -qE '^LUT: [0-9]+ / 8640$' "$work/out.log"
+expect_true "check: 作ったプログラムは git に入らない" [ -z "$(git status --porcelain -- build)" ]
+
+# new-cpu.sh と、対戦に出す数の上限
+expect_success "new-cpu: 2 つ目を作る" scripts/new-cpu.sh v2
+expect_success "new-cpu: 自分の CPU から写して 3 つ目を作る" scripts/new-cpu.sh --from sample v3
+expect_success "new-cpu: 4 つ目を作る" scripts/new-cpu.sh v4
+expect_true "new-cpu: 3 つ目までは active = true" [ "$(python3 -m league.entries active "$ME" | tr '\n' ' ')" = "sample v2 v3 " ]
+expect_true "new-cpu: 4 つ目は active = false" grep -qzF $'[cpus.v4]\nactive = false' "$config"
+expect_failure "new-cpu: 同じ名前を断る" "もうあります" scripts/new-cpu.sh v2
+expect_failure "new-cpu: 使えない名前を断る" "使えません" scripts/new-cpu.sh "Bad Name"
+
+cp "$config" "$work/league.toml"
+sed -i 's/active = false/active = true/' "$config"
+expect_failure "設定: active = true が 4 つなら断る" "3 個までにして" scripts/check.sh
+cp "$work/league.toml" "$config"
+expect_success "設定: 1 つを false に戻せば通る" python3 -m league.entries check "$ME"
+
+# lint.sh
+expect_success "lint: CPU 名を指定して通る" scripts/lint.sh v2
+expect_success "lint: ほかのディレクトリから実行しても通る" bash -c "cd entries && ../scripts/lint.sh v2"
+expect_failure "lint: 置き場所が無い CPU を断る" "がありません" scripts/lint.sh nothing
+
+src="$entry/v2/src/reversi_top.v"
+cp "$src" "$work/good.v"
+# $fopen は展開せず、そのままの文字として入れる
+# shellcheck disable=SC2016
+sed -i 's/^endmodule/    initial $fopen("x");\nendmodule/' "$src"
+expect_failure "lint: \$fopen を断る" "使えません" scripts/lint.sh v2
+cp "$work/good.v" "$src"
+sed -i 's/^endmodule/    wire [1:0] wide = uart_rx;  \/\/ 幅が合わない (WIDTHEXPAND の警告)\nendmodule/' "$src"
+expect_failure "lint: Verilator の警告を断る" "Verilator の lint に通りません" scripts/lint.sh v2
+cp "$work/good.v" "$src"
+
+# synth.sh
+expect_success "synth: 見本の CPU は収まる" scripts/synth.sh v2
+expect_failure "synth: LUT の上限を超えたら断る" "を超えています" env LUT_LIMIT=10 scripts/synth.sh v2
+expect_true "synth: 途中のファイルを残さない" [ -z "$(git status --porcelain -- . ':!entries' ':!build')" ]
+
+# match.sh: 何も答えない CPU は時間切れで負ける
+cat >"$src" <<'EOF'
+`default_nettype none
+module reversi_top (
+    input  wire clk,
+    input  wire rst_n,
+    input  wire uart_rx,
+    output wire uart_tx
+);
+    assign uart_tx = 1'b1;
+    wire unused = &{1'b0, clk, rst_n, uart_rx};
+endmodule
+`default_nettype wire
+EOF
+expect_failure "match: 答えない CPU は違反で負ける" "違反で負けた局があります" scripts/match.sh -o ref/random v2
+expect_true "match: 時間切れと表に出る" grep -qF "時間切れ" "$work/out.log"
+
+echo
+echo "通った: $passed、失敗: $failed"
+((failed == 0))
