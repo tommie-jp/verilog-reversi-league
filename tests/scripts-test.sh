@@ -83,10 +83,11 @@ expect_true "versions: Verilator と Yosys の版が出る" grep -qzE 'Verilator
 actual_yosys=$(yosys -V | awk '{print $2; exit}')
 echo "yosys=$actual_yosys" >"$work/same.txt"
 echo "yosys=0.0-wrong" >"$work/other.txt"
-expect_success "versions: 記録と同じなら警告を出さない" env CI_VERSIONS_FILE="$work/same.txt" scripts/versions.sh --check
+# CI の中で試験を動かしても同じ結果になるように、GITHUB_ACTIONS は試験ごとに決める
+expect_success "versions: 記録と同じなら警告を出さない" env -u GITHUB_ACTIONS CI_VERSIONS_FILE="$work/same.txt" scripts/versions.sh --check
 expect_true "versions: 記録と同じと出る" grep -qF "CI の版の記録 (docker/ci-versions.txt) と同じ" "$work/out.log"
 expect_true "versions: 同じなら警告の行が無い" bash -c "! grep -qF '警告' '$work/out.log'"
-expect_success "versions: 記録と違っても止まらない" env CI_VERSIONS_FILE="$work/other.txt" scripts/versions.sh --check
+expect_success "versions: 記録と違っても止まらない" env -u GITHUB_ACTIONS CI_VERSIONS_FILE="$work/other.txt" scripts/versions.sh --check
 expect_true "versions: 記録と違えば警告を出す" grep -qF "警告: yosys の版が CI の記録と違います (ここ: $actual_yosys、記録: 0.0-wrong)" "$work/out.log"
 expect_success "versions: CI の中では注釈にする" env GITHUB_ACTIONS=true CI_VERSIONS_FILE="$work/other.txt" scripts/versions.sh --check
 expect_true "versions: 注釈の形で出る" grep -qF "::warning title=道具の版が記録と違う::yosys" "$work/out.log"
