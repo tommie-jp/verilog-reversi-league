@@ -4,6 +4,7 @@ import copy
 import unittest
 
 from league.results import ResultsError, render_markdown, standings, validate
+from tests.helpers import round_robin_results
 
 GOOD = {
     "version": 1,
@@ -110,6 +111,19 @@ class ResultsTest(unittest.TestCase):
         self.assertIn("\\| \\<b\\>x\\</b\\> \\`y\\`", text)
         self.assertIn("### alice/sample", text)
         self.assertIn("2 局: 1 勝 1 敗 0 分", text)
+
+    def test_markdown_numbers_games_in_results_order(self) -> None:
+        # 番号は games の中の通し番号。CPU ごとの表に分けても、成績のページの # と同じ番号になる
+        data = round_robin_results(["alice/a", "bob/b"], ["ref/random"])
+        text = render_markdown(validate(data))
+        rows = [line for line in text.splitlines() if line.startswith("| #")]
+        self.assertEqual(text.count("| # | 相手 | 手番 |"), 2)
+        for number, game in enumerate(data["games"], start=1):
+            for name in (game["black"], game["white"]):
+                if name in data["challengers"]:
+                    self.assertTrue(any(row.startswith(f"| #{number} |") for row in rows), (number, name))
+        alice_rows = text.split("### bob/b")[0]
+        self.assertIn("| #1 |", alice_rows)
 
 
 if __name__ == "__main__":
