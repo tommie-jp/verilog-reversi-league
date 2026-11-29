@@ -16,7 +16,8 @@ Verilog で書いたリバーシの CPU どうしを、GitHub Actions の中の�
 - `examples/sample/` — 見本の CPU (合法手を打つだけ)。`scripts/new-entry.sh` で参加者の置き場所に写る
 - `entries/<ID>/` — 投稿。`league.toml` で対戦に出す CPU を選ぶ (3 つまで)
 - `tests/` — 試験。`python3 -m unittest discover -s tests -t .` と `tests/scripts-test.sh`
-- `.github/workflows/` — `lint.yml` (markdownlint・shellcheck・試験)、`battle.yml` (対戦、読み取り専用)、`publish.yml` (結果を PR にコメント)
+- `.github/workflows/` — `lint.yml` (markdownlint・shellcheck・試験)、`battle.yml` (対戦、読み取り専用)、`publish.yml` (結果を PR にコメント)。
+  `.github/CODEOWNERS` で `entries/` 以外の変更は管理者のレビューを必須にする
 - `_del/` — 削除予定ファイルの一時置き場 (コミット対象外)
 
 ## 関係するリポジトリ (どれも公開)
