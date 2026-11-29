@@ -1,0 +1,18 @@
+name: 規則・設計への質問
+description: 対局の規則、投稿の決まり、設計についての質問や意見
+title: "[質問] "
+labels: [question]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: 質問・意見
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: 関係する文書の場所
+      description: README や docs/ の節など、分かれば
+    validations:
+      required: false

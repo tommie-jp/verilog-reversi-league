@@ -3,6 +3,15 @@
 *.md   text eol=lf
 *.json text eol=lf
 *.sh   text eol=lf
+*.yml  text eol=lf
+*.yaml text eol=lf
+*.v    text eol=lf
+*.sv   text eol=lf
+*.vh   text eol=lf
+*.cst  text eol=lf
+*.py   text eol=lf
+*.c    text eol=lf
+*.h    text eol=lf
 
 # GitHub Linguist
 docs/**         linguist-documentation

@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: セキュリティの穴を知らせる
+    url: https://github.com/tommie-jp/verilog-reversi-league/security/advisories/new
+    about: 公開せずに知らせる (SECURITY.md)
+  - name: RUP (リバーシ UART プロトコル) の仕様について
+    url: https://github.com/tommie-jp/reversi-uart-protocol/issues
+    about: 話し方そのものの質問は RUP のリポジトリへ

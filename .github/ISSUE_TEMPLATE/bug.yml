@@ -1,0 +1,29 @@
+name: 不具合の報告
+description: 審判・CI・文書の誤りを知らせる (セキュリティの穴は SECURITY.md の手順で)
+title: "[不具合] "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        セキュリティの穴 (権限や secret を取れる、審判を欺ける など) は、ここに書かず
+        Security タブの **Report a vulnerability** から知らせてください。
+  - type: textarea
+    id: what
+    attributes:
+      label: 何が起きたか
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: どうなるはずだったか
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 再現の手順
+      description: ワークフローの実行の URL、PR の番号、対局の記録など
+    validations:
+      required: false

@@ -27,6 +27,12 @@ Verilog で書いたリバーシの CPU どうしを、GitHub Actions の中の�
 
 > **注記**: 「オセロ」は株式会社メガハウスの登録商標です。本書では一般名詞の「リバーシ」を使います。
 
+## 参加・貢献
+
+- 参加と貢献の手引き: [CONTRIBUTING.md](CONTRIBUTING.md)
+- 審判や CI の穴を見つけたとき: [SECURITY.md](SECURITY.md) (公開の Issue には書かない)
+- 行動規範: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
+
 ## ライセンス
 
 [MIT](LICENSE)
