@@ -1,5 +1,5 @@
 // 試験用の相手。合法手のうち、マスの番号が一番大きい手に打つ。
-// 見本の CPU (examples/01-verilog-legal-min/) を写し、手の選び方 (highest_index) と VE の名前だけを変えた。
+// 見本の CPU (examples/sample/) を写し、手の選び方 (highest_index) と VE の名前だけを変えた。
 //
 // マスの番号は row * 8 + col (a1 = 0, h1 = 7, a8 = 56, h8 = 63)。
 // 盤は「自分の石」と「相手の石」の 2 つの 64 ビット (ビットボード) で持つ。
@@ -8,11 +8,10 @@
 //
 // RUP の行のうち、次に答える。
 //   SB・SW         対局の始まり (SB なら最初の手を打つ)
-//   MOxy・PA       相手の手・パス。自分の手を打つ (打てなければ PA)。対局中でなければ何もしない
+//   MOxy・PA       相手の手・パス。自分の手を打つ (打てなければ PA)
 //   PI・VE・CA     +PI・+VE02highest・+CA ... を返す
-//   EB・EW・ED     対局の終わり。返事はしない
-//   BO・空の行     何もしない
-//   それ以外       -00 を返す (改行が CR+LF でない行も)
+//   EB・EW・ED・BO 何もしない
+//   それ以外       -00 を返す
 `default_nettype none
 
 module reversi_top (
@@ -32,9 +31,8 @@ module reversi_top (
     // 送る行の本文 (CR+LF は後で足す)
     localparam integer VE_LEN = 12;
     localparam [8*VE_LEN-1:0] VE_TEXT = "+VE02highest";
-    // BO は受け取っても何もしないので、一覧には入れない
-    localparam integer CA_LEN = 33;
-    localparam [8*CA_LEN-1:0] CA_TEXT = "+CA PI VE CA SB SW MO PA EB EW ED";
+    localparam integer CA_LEN = 36;
+    localparam [8*CA_LEN-1:0] CA_TEXT = "+CA PI VE CA SB SW MO PA BO EB EW ED";
 
     localparam [2:0] MSG_MO  = 3'd0;
     localparam [2:0] MSG_PA  = 3'd1;
@@ -99,8 +97,7 @@ module reversi_top (
     );
 
     // ---------------------------------------------------------------
-    // 行の受け取り。行の頭の 4 文字と長さだけを覚える。
-    // 改行は CR+LF だけを認める。LF だけ・CR だけの行は、違反の行 (lbad) として渡す
+    // 行の受け取り。行の頭の 4 文字と長さだけを覚える。CR は読み飛ばす
     // ---------------------------------------------------------------
     reg  [7:0] ch0, ch1, ch2, ch3;   // 受け取り中の行
     reg  [6:0] len;
@@ -108,9 +105,6 @@ module reversi_top (
     reg  [6:0] llen;
     reg        line_ready;
     wire       line_taken;
-    reg        prev_cr;              // 直前の文字が CR
-    reg        bad;                  // 受け取り中の行に、LF の続かない CR があった
-    reg        lbad;                 // 受け取り終わった行は、改行が CR+LF でなかった
 
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
@@ -119,32 +113,23 @@ module reversi_top (
             len        <= 7'd0;
             llen       <= 7'd0;
             line_ready <= 1'b0;
-            prev_cr    <= 1'b0;
-            bad        <= 1'b0;
-            lbad       <= 1'b0;
         end else begin
             if (line_taken) line_ready <= 1'b0;
             if (rx_valid) begin
-                prev_cr <= (rx_data == 8'h0D);
                 if (rx_data == 8'h0A) begin  // LF で 1 行
                     {l0, l1, l2, l3} <= {ch0, ch1, ch2, ch3};
                     llen       <= len;
                     line_ready <= 1'b1;
                     len        <= 7'd0;
-                    lbad       <= bad || !prev_cr;  // 直前が CR でなければ違反
-                    bad        <= 1'b0;
-                end else begin
-                    if (prev_cr) bad <= 1'b1;  // CR のあとに LF 以外が来た
-                    if (rx_data != 8'h0D) begin
-                        case (len)
-                            7'd0:    ch0 <= rx_data;
-                            7'd1:    ch1 <= rx_data;
-                            7'd2:    ch2 <= rx_data;
-                            7'd3:    ch3 <= rx_data;
-                            default: ;
-                        endcase
-                        if (len != 7'd127) len <= len + 1'b1;
-                    end
+                end else if (rx_data != 8'h0D) begin
+                    case (len)
+                        7'd0:    ch0 <= rx_data;
+                        7'd1:    ch1 <= rx_data;
+                        7'd2:    ch2 <= rx_data;
+                        7'd3:    ch3 <= rx_data;
+                        default: ;
+                    endcase
+                    if (len != 7'd127) len <= len + 1'b1;
                 end
             end
         end
@@ -169,7 +154,6 @@ module reversi_top (
     // 盤と、手を決める処理
     // ---------------------------------------------------------------
     reg  [2:0]  state;
-    reg         playing;       // 対局中 (SB・SW から EB・EW・ED まで)
     reg  [63:0] me, op;        // 自分の石・相手の石
     reg         mode;          // MODE_THINK / MODE_APPLY
     reg         apply_mine;    // MODE_APPLY で、自分の手を打つとき 1
@@ -225,7 +209,6 @@ module reversi_top (
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             state      <= S_IDLE;
-            playing    <= 1'b0;
             me         <= 64'd0;
             op         <= 64'd0;
             mode       <= MODE_THINK;
@@ -248,19 +231,13 @@ module reversi_top (
                         step <= 3'd0;
                         acc  <= 64'd0;
                         msg_pos <= 6'd0;
-                        if (lbad) begin
-                            msg   <= MSG_ERR;
-                            state <= S_SEND;
-                        end else if (is_sb || is_sw) begin
-                            playing <= 1'b1;
+                        if (is_sb || is_sw) begin
                             me <= is_sb ? INIT_BLACK : INIT_WHITE;
                             op <= is_sb ? INIT_WHITE : INIT_BLACK;
                             if (is_sb) begin
                                 mode  <= MODE_THINK;
                                 state <= S_SCAN;
                             end
-                        end else if ((is_mo || is_pa) && !playing) begin
-                            state <= S_IDLE;  // 対局中でないときの MO・PA は黙って捨てる
                         end else if (is_mo) begin
                             move_index <= mo_index;
                             mode       <= MODE_APPLY;
@@ -279,7 +256,6 @@ module reversi_top (
                             msg   <= MSG_CA;
                             state <= S_SEND;
                         end else if (is_end || is_bo || llen == 7'd0) begin
-                            if (is_end) playing <= 1'b0;
                             state <= S_IDLE;
                         end else begin
                             msg   <= MSG_ERR;
