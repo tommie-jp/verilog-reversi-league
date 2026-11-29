@@ -2,12 +2,13 @@
 #
 # 投稿の Verilog は信用できないコードなので、このワークフローには書き込み権限も secret も渡さない。
 # pull_request_target は使わない。結果を PR に書くのは、別のワークフロー (publish.yml) がする。
+#
+# battle は main の必須チェックなので、paths で絞らず、どの PR でも動かす。
+# entries/ に触れない PR では battle を飛ばす (飛ばしたジョブは必須チェックを通った扱いになる)。
 name: battle
 
 on:
   pull_request:
-    paths:
-      - "entries/**"
 
 permissions:
   contents: read
@@ -17,7 +18,34 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      entries: ${{ steps.diff.outputs.entries }}
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: entries/ に触れたか
+        id: diff
+        run: |
+          # grep -q が先に終わると git diff が SIGPIPE で落ちるので、先に変数に取る
+          changed=$(git diff --name-only --no-renames "$BASE_SHA...$HEAD_SHA")
+          if grep -q '^entries/' <<< "$changed"; then
+            echo "entries=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "entries=false" >> "$GITHUB_OUTPUT"
+          fi
+
   battle:
+    needs: changes
+    if: needs.changes.outputs.entries == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -38,7 +66,7 @@ jobs:
           sudo apt-get install -y verilator yosys
 
       - name: 変えたファイルが entries/<ID>/ の中だけか
-        run: git diff --name-only "$BASE_SHA...$HEAD_SHA" | python3 -m league.entries changed-paths "$ME"
+        run: git diff --name-only --no-renames "$BASE_SHA...$HEAD_SHA" | python3 -m league.entries changed-paths "$ME"
 
       - name: 設定を確かめる
         run: python3 -m league.entries check "$ME"
