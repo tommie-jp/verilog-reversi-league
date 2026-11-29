@@ -1,0 +1,20 @@
+# Claude Code のローカル設定・秘密情報
+.claude/settings.local.json
+.claude/.credentials.json
+.claude/cache/
+.env
+.env.*
+
+# OS / エディタ
+.DS_Store
+Thumbs.db
+*.swp
+*~
+.vscode/
+.idea/
+*.code-workspace
+
+node_modules/
+
+# 削除予定ファイルの一時置き場
+_del/
