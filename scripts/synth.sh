@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# ⑥ CPU の Verilog を Yosys で Gowin 向けに合成し、LUT の数が Tang Nano 9K に収まるかを確かめる。
-# Yosys の版で stat の表示の形が変わるので、合成結果の JSON から LUT1〜LUT4 を数える。
+# ⑥ CPU の Verilog を Yosys で Gowin 向けに合成し、LUT とブロック RAM の数が Tang Nano 9K に収まるかを確かめる。
+# Yosys の版で stat の表示の形が変わるので、合成結果の JSON から LUT1〜LUT4 とブロック RAM を数える。
 # 27 MHz のタイミング (配置配線) はまだ確かめない。
 #
 # 使い方: scripts/synth.sh [CPU 名...]
@@ -12,6 +12,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 # Tang Nano 9K (GW1NR-9) の LUT の数。試験のときだけ環境変数で小さくできる。
 readonly LUT_LIMIT="${LUT_LIMIT:-8640}"
+# Tang Nano 9K のブロック RAM (BSRAM、1 個 18 K ビット) の数
+readonly BSRAM_LIMIT="${BSRAM_LIMIT:-26}"
 
 cd_repo_root
 require_cmd yosys
@@ -31,20 +33,27 @@ for cpu in "${cpus[@]}"; do
         die "$id/$cpu を合成できません。上の ERROR の行を直してください"
     fi
 
-    luts=$(python3 - "$work/top.json" "$TOP_MODULE" <<'EOF'
+    read -r luts bsrams < <(python3 - "$work/top.json" "$TOP_MODULE" <<'EOF'
 import json
 import sys
 
+LUT_TYPES = ("LUT1", "LUT2", "LUT3", "LUT4")
+BSRAM_TYPES = ("SP", "SPX9", "SDPB", "SDPX9B", "DPB", "DPX9B", "DP", "DPX9", "pROM", "pROMX9")
+
 path, top = sys.argv[1], sys.argv[2]
 with open(path, encoding="utf-8") as f:
-    cells = json.load(f)["modules"][top]["cells"].values()
-print(sum(c["type"] in ("LUT1", "LUT2", "LUT3", "LUT4") for c in cells))
+    types = [c["type"] for c in json.load(f)["modules"][top]["cells"].values()]
+print(sum(t in LUT_TYPES for t in types), sum(t in BSRAM_TYPES for t in types))
 EOF
     )
 
     echo "LUT: $luts / $LUT_LIMIT"
     if ((luts > LUT_LIMIT)); then
         die "$id/$cpu の LUT が $LUT_LIMIT 個を超えています。回路を小さくしてください"
+    fi
+    echo "ブロック RAM: $bsrams / $BSRAM_LIMIT"
+    if ((bsrams > BSRAM_LIMIT)); then
+        die "$id/$cpu のブロック RAM が $BSRAM_LIMIT 個を超えています。メモリを小さくしてください"
     fi
 done
 

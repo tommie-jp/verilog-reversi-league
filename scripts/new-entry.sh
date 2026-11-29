@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ② 作業ブランチ entry/<ID> と、投稿の置き場所 entries/<ID>/ を作る。
-#   - 見本の CPU (examples/sample/) を entries/<ID>/sample/ に写す
+#   - 見本の CPU (examples/01-sample/) を entries/<ID>/sample/ に写す
 #   - 設定ファイル entries/<ID>/league.toml を作り、sample を対戦に出す
 # すでにあるファイルは上書きしない。
 #

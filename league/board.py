@@ -2,7 +2,7 @@
 
 盤は黒と白の 2 つの 64 ビットの整数 (ビットボード) で表す。
 ビットの番号は row * 8 + col (a1 = 0, h1 = 7, a8 = 56, h8 = 63)。RUP §8 の座標と同じ向き。
-見本の Verilog (examples/sample/) も同じ表し方をしている。
+見本の Verilog (examples/01-sample/) も同じ表し方をしている。
 """
 
 from __future__ import annotations

@@ -4,3 +4,6 @@
 
 [cpus.sample]
 active = true
+
+[cpus.darkriscv-legal-min]
+active = true
