@@ -7,6 +7,7 @@ import * as replayModule from "../../league/replay.js";
 export interface ReplayState {
   readonly board: readonly number[];
   readonly last: number; // 直前に打った升 (パスなら -1)
+  readonly flipped: readonly number[]; // 直前の手で裏返った升
 }
 
 interface ReversiReplay {
