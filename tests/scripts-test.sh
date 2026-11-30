@@ -306,6 +306,17 @@ expect_true "match: 時間切れと表に出る" grep -qF "| 時間切れ" "$wor
 expect_failure "match: MAX_CLOCKS が数でなければ断る" "MAX_CLOCKS には正の整数" \
     env MAX_CLOCKS=abc scripts/match.sh -o ref/random v2
 
+# build.sh: 考える時間の上限 (reversi_top のパラメータ THINK_CLOCKS) を上書きする
+expect_failure "build: THINK_CLOCKS が数でなければ断る" "THINK_CLOCKS には正の整数" \
+    env THINK_CLOCKS=abc scripts/build.sh 01-verilog-legal-min
+expect_success "build: パラメータ THINK_CLOCKS の無い CPU は、そのまま作る" \
+    env THINK_CLOCKS=27000000 scripts/build.sh 01-verilog-legal-min
+expect_true "build: 変えないことを知らせる" grep -qF "考える時間は変えない" "$work/out.log"
+
+# battle.sh: 引数は、コンテナを起こす前に確かめる
+expect_failure "battle: -t が秒数でも ci でもなければ断る" "1〜99 の秒数か ci" scripts/battle.sh -t abc
+expect_failure "battle: ポートが範囲の外なら断る" "1000〜65535 のポート" scripts/battle.sh -p 80
+
 echo
 echo "通った: $passed、失敗: $failed"
 ((failed == 0))

@@ -11,7 +11,8 @@ Verilog で書いたリバーシの CPU どうしを、GitHub Actions の中の�
 - [README.md](README.md) — 概要
 - `docs/` — 設計のメモ (`NN-タイトル.md`)。[01-設計方針.md](docs/01-設計方針.md) が出発点
 - `scripts/` — 参加者が手元で使うスクリプト (置き場所の作成・lint・対局・CI と同じ対戦・プロファイル・合成・PR を出す)。使い方は [03-参加の手順.md](docs/03-参加の手順.md)
-- `league/` — 審判・規則・参考の相手・投稿の設定 (`league.toml`) の読み込み・禁止の書き方の検査・結果の検証 (Python)
+- `league/` — 審判・規則・参考の相手・投稿の設定 (`league.toml`) の読み込み・禁止の書き方の検査・結果の検証 (Python)。
+  手元の対戦の進み具合のページのサーバー (`live_server.mts`、TypeScript。Node がそのまま実行する)
 - `docker/` — CI と同じ版の道具 (Ubuntu 26.04 の apt) を入れる Dockerfile。`scripts/in-ci-env.sh` が使う
 - `harness/` — Verilator のテストベンチ。標準入出力の RUP の行と、DUT の UART のビットをつなぐ
 - `examples/NN-名前/` — 見本の CPU
@@ -19,7 +20,8 @@ Verilog で書いたリバーシの CPU どうしを、GitHub Actions の中の�
   - `02-darkriscv-legal-min/` — 01 と同じ手を、DarkRISC-V の上で gcc でコンパイルした C のプログラムで打つ
   - `03-greedy/` — 返る石が一番多い手を打つ (参考の相手 `ref/greedy` と同じ手)
 - `entries/<ID>/` — 投稿。`league.toml` で対戦に出す CPU を選ぶ (3 つまで)
-- `tests/` — 試験。`python3 -m unittest discover -s tests -t .` と `tests/scripts-test.sh`
+- `tests/` — 試験。`python3 -m unittest discover -s tests -t .`・`node --test tests/js/*.test.js tests/js/*.test.mts`・
+  `tests/scripts-test.sh`。TypeScript の型の検査は `npm ci && npx tsc --noEmit`
 - `.github/workflows/` — `lint.yml` (markdownlint・shellcheck・試験)、`battle.yml` (対戦、読み取り専用)、`publish.yml` (結果を PR にコメント)。
   `.github/CODEOWNERS` で `entries/` 以外の変更は管理者のレビューを必須にする
 - `_del/` — 削除予定ファイルの一時置き場 (コミット対象外)
