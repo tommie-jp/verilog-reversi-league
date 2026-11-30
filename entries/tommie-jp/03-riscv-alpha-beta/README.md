@@ -35,7 +35,8 @@ RISC-V のコア [DarkRISC-V](https://github.com/darklife/darkriscv) を載せ�
 
 - コアは RV32I (掛け算・割り算の命令なし)、パイプラインは 3 段
 - プログラムは 3,652 バイト。4 KB の ROM に入れ、変数とスタックは 4 KB の RAM に置く
-- Tang Nano 9K (GW1NR-9) 向けに合成すると、LUT は Yosys 0.33 で約 4,700 個 (8,640 個のうち)、ブロック RAM は 6 個 (26 個のうち)。02 と変わらない
+- Tang Nano 9K (GW1NR-9) 向けに、CI の Yosys 0.52 で合成すると、LUT は約 1,900 個 (8,640 個のうち)、ブロック RAM は 6 個 (26 個のうち)。
+  数は Yosys の版で大きく変わるので、手元でも CI と同じ版で数える (`scripts/in-ci-env.sh scripts/synth.sh 03-riscv-alpha-beta`)
 
 ## ファイル
 
