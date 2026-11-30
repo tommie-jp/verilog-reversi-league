@@ -5,7 +5,7 @@ import textwrap
 import unittest
 
 from league.opponents import REFERENCE_OPPONENTS
-from league.referee import play_game
+from league.referee import parse_depth, play_game
 
 
 def program(body: str) -> list[str]:
@@ -111,6 +111,41 @@ class RefereeTest(unittest.TestCase):
             """
         )
         self.assertIsNone(play_game(noisy, GREEDY).times_us[0])
+
+    def test_depth_comes_from_the_last_status_line_before_the_move(self) -> None:
+        # RUP の STATUS の行 (ST d=<深さ>) で知らせた深さを、その手の深さとして残す
+        thinker = program(
+            """
+            if line == "SB":
+                send(b"ST d=3\\r\\nST d=10 n=123\\r\\nMOf5\\r\\n")
+            else:
+                sys.exit(0)
+            """
+        )
+        result = play_game(thinker, GREEDY)
+        self.assertEqual(result.moves[0], "f5")
+        self.assertEqual(result.depths[0], 10)
+        self.assertIsNone(result.depths[1])  # 参考の相手は知らせない
+
+    def test_depths_are_none_without_status_lines(self) -> None:
+        result = play_game(RANDOM, GREEDY)
+        self.assertEqual(result.depths, [None] * len(result.moves))
+
+    def test_parse_depth_takes_only_the_depth_form(self) -> None:
+        cases = {
+            "ST d=7": 7,
+            "ST d=64": 64,
+            "ST d=12 n=45000": 12,
+            "ST d=0": None,
+            "ST d=65": None,
+            "ST d=123": None,
+            "ST d=x": None,
+            "ST thinking": None,
+            "STd=7": None,
+        }
+        for line, depth in cases.items():
+            with self.subTest(line=line):
+                self.assertEqual(parse_depth(line), depth)
 
     def test_testbench_timeout_exit_code_is_a_timeout(self) -> None:
         # テストベンチは、クロック数の上限を超えると終了コード 2 で終わる

@@ -6,6 +6,7 @@
   制限時間は 1 手 1 分 (16.2 億クロック)。テストベンチは考える時間のクロック数を審判に渡し、審判は棋譜に時間を残す。
   考える時間に、返事を UART で送る時間は入らない (harness/harness.cpp の先頭を参照)。
   審判の実時間の上限は、止まったプログラムを打ち切るための予備。
+- 手を送る前に STATUS の行 (ST d=<深さ>) が来れば、読んだ深さとして棋譜に残す。CPU の申告なので、判定には使わない。
 
 使い方:
     python3 -m league.referee --black "<コマンド>" --white "<コマンド>" [--verbose]
@@ -17,6 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import selectors
 import shlex
 import subprocess
@@ -45,6 +47,9 @@ EXIT_GRACE_S = 5.0
 
 # 手を待つ間に読み流す行の頭。判定には使わない
 IGNORED_PREFIXES = ("+", "-", "ST", "BS", "RE", "RS", "X")
+# 読んだ深さを知らせる STATUS の行 (RUP の ST<text>)。深さは 1〜64 手
+DEPTH_PATTERN = re.compile(r"ST d=([0-9]{1,2})(?: .*)?", re.ASCII)
+MAX_DEPTH = 64
 
 # 終局の理由
 REASON_NORMAL = "normal"
@@ -84,6 +89,8 @@ class GameResult:
     moves: list[str] = field(default_factory=list)
     # 手ごとの、考える時間 (マイクロ秒)。クロックを数えない相手 (参考の相手) の手は None
     times_us: list[int | None] = field(default_factory=list)
+    # 手ごとの、CPU が知らせた読みの深さ (ST d=<深さ>)。知らせなかった手は None
+    depths: list[int | None] = field(default_factory=list)
 
 
 def clocks_to_us(clocks: int) -> int:
@@ -186,14 +193,29 @@ class Program:
             self._proc.wait()
 
 
-def _read_decision(program: Program, timeout_s: float, log: list[str]) -> str:
-    """手番のプログラムから、手 (MOxx)・パス (PA)・投了 (EN) の行を読む。それ以外の行は読み流す。"""
+def parse_depth(line: str) -> int | None:
+    """ST d=<深さ> の行から、読んだ深さを取り出す。形が違うか、深さがありえなければ None。"""
+    match = DEPTH_PATTERN.fullmatch(line)
+    if match is None:
+        return None
+    depth = int(match.group(1))
+    return depth if 1 <= depth <= MAX_DEPTH else None
+
+
+def _read_decision(program: Program, timeout_s: float, log: list[str]) -> tuple[str, int | None]:
+    """手番のプログラムから、手 (MOxx)・パス (PA)・投了 (EN) の行を読む。それ以外の行は読み流す。
+
+    (手の行, 読んだ深さ) を返す。深さは、手の前に来た最後の ST d=<深さ> の行から取る。無ければ None。
+    """
+    depth = None
     for _ in range(MAX_IGNORED_LINES):
         line = program.read_line(timeout_s)
         log.append(f"{program.name} > {line}")
+        if line.startswith("ST"):
+            depth = parse_depth(line)
         if line.startswith(IGNORED_PREFIXES) or line == "":
             continue
-        return line
+        return line, depth
     raise Violation(REASON_BAD_LINE, f"{program.name} が手を送らずに行を送り続けた")
 
 
@@ -236,6 +258,7 @@ def play_game(
     board = Board.initial()
     moves: list[str] = []
     times_us: list[int | None] = []
+    depths: list[int | None] = []
     color = BLACK
     winner, reason, detail = "", REASON_NORMAL, ""
     try:
@@ -244,13 +267,14 @@ def play_game(
         while not board.is_over():
             mover = programs[color]
             try:
-                line = _read_decision(mover, move_timeout_s, log)
+                line, depth = _read_decision(mover, move_timeout_s, log)
                 board, forward = _apply_decision(board, color, line, mover.name)
             except Violation as violation:
                 winner, reason, detail = other(color), violation.reason, violation.detail
                 break
             moves.append(forward[2:] if forward.startswith("MO") else "pass")
             times_us.append(mover.take_time_us())
+            depths.append(depth)
             if board.is_over():
                 break
             try:
@@ -280,6 +304,7 @@ def play_game(
         white_discs=board.count(WHITE),
         moves=moves,
         times_us=times_us,
+        depths=depths,
     )
 
 
