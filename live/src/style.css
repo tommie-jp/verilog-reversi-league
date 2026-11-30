@@ -116,4 +116,7 @@
 .live-menu-panel label { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.2rem 0; }
 .live-menu-panel select { padding: 0.2rem 0.3rem; font: inherit; }
 .live-menu-panel .note { margin: 0.3rem 0 0; font-size: 0.8rem; }
+.live-volume { margin: 0 0 0.75rem; }
+.live-volume input[type="range"] { width: 100%; margin: 0; accent-color: #2e9d5b; }
+.live-volume output { font-weight: 400; font-variant-numeric: tabular-nums; }
 .live-menu-panel .note:empty { display: none; }

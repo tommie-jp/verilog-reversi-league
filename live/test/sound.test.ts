@@ -3,7 +3,19 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { hear, mergeRepeats, parseSoundChoice, parseSoundChoices, SOUND_CHOICES, SOUND_LABELS, soundCues, VOICED_EVENTS } from "../src/soundPlan.ts";
+import {
+  DEFAULT_VOLUME,
+  hear,
+  mergeRepeats,
+  parseSoundChoice,
+  parseSoundChoices,
+  parseVolume,
+  SOUND_CHOICES,
+  SOUND_LABELS,
+  soundCues,
+  VOICED_EVENTS,
+  volumeGain,
+} from "../src/soundPlan.ts";
 import type { SoundGame } from "../src/soundPlan.ts";
 
 function game(state: SoundGame["state"], number: number, toMove: SoundGame["toMove"] = "black", black = "a/x", white = "a/y"): SoundGame {
@@ -114,4 +126,25 @@ test("選べる声には、開始と終了の声のファイルがある", () =>
       assert.ok(fs.existsSync(file), `${file} が無い`);
     }
   }
+});
+
+test("音量は 0〜100 の整数 (%) にし、保存が無いか読めなければ 100 にする", () => {
+  assert.equal(DEFAULT_VOLUME, 100);
+  assert.equal(parseVolume("80"), 80);
+  assert.equal(parseVolume("0"), 0);
+  assert.equal(parseVolume("33.6"), 34);
+  assert.equal(parseVolume(null), 100);
+  assert.equal(parseVolume(""), 100);
+  assert.equal(parseVolume("abc"), 100);
+});
+
+test("音量が範囲の外なら、端に寄せる", () => {
+  assert.equal(parseVolume("150"), 100);
+  assert.equal(parseVolume("-5"), 0);
+});
+
+test("音量の大きさは、% の 2 乗にする (耳に聞こえる大きさと、スライダーの動きを揃える)", () => {
+  assert.equal(volumeGain(100), 1);
+  assert.equal(volumeGain(50), 0.25);
+  assert.equal(volumeGain(0), 0);
 });

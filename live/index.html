@@ -14,6 +14,10 @@
         <details class="live-menu" id="live-menu">
           <summary aria-label="メニュー" title="メニュー">☰</summary>
           <div class="live-menu-panel">
+            <div class="live-volume">
+              <label class="live-menu-title" for="live-volume">音量 <output id="live-volume-value" for="live-volume">100%</output></label>
+              <input type="range" id="live-volume" min="0" max="100" step="5" value="100" />
+            </div>
             <div id="live-sound-choices">
               <p class="live-menu-title">声</p>
               <label>開始の音 <select name="sound-start"></select></label>
