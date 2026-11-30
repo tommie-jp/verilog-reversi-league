@@ -6,7 +6,8 @@ import { APP_VERSION } from "../shared/appVersion.ts";
 import type { GameSnapshot, HostInfo, Message, Settings } from "../shared/progress.ts";
 import { setUpControl, showControl } from "./control.ts";
 import { byId } from "./dom.ts";
-import { setUpSound, soundChanges } from "./sound.ts";
+import { setUpMenu } from "./menu.ts";
+import { setUpSound, setUpStartSound, soundChanges } from "./sound.ts";
 import { hasSecondsCountdown, render, tickClocks } from "./view.ts";
 
 const RETRY_MS = 5000;
@@ -70,6 +71,8 @@ function connect(): void {
 
 byId<HTMLElement>("live-version").textContent = `ver${APP_VERSION}`;
 setUpSound(byId<HTMLButtonElement>("live-sound"));
+setUpStartSound(byId<HTMLElement>("live-start-sound"), byId<HTMLElement>("live-start-sound-status"));
+setUpMenu(byId<HTMLDetailsElement>("live-menu"));
 setUpControl();
 let lastTick = 0;
 setInterval(() => {

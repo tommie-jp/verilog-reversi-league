@@ -1,0 +1,71 @@
+// 進み具合のページの、鳴らす音を決める所 (src/soundPlan.ts) の試験。npm test (node --test) で動かす。
+import assert from "node:assert/strict";
+import test from "node:test";
+import { hear, mergeStarts, parseStartSound, soundCues } from "../src/soundPlan.ts";
+import type { SoundGame } from "../src/soundPlan.ts";
+
+function game(state: SoundGame["state"], number: number, toMove: SoundGame["toMove"] = "black", black = "a/x", white = "a/y"): SoundGame {
+  return { state, number, toMove, black, white };
+}
+
+test("最初に届いた様子では、何も鳴らさない", () => {
+  // Arrange
+  const next = [game("playing", 3)];
+
+  // Act
+  const cues = soundCues(null, next);
+
+  // Assert
+  assert.deepEqual(cues, []);
+});
+
+test("待っていた局が始まると、開始の音を鳴らす", () => {
+  const before = hear([game("waiting", 0)]);
+
+  const cues = soundCues(before, [game("playing", 0)]);
+
+  assert.deepEqual(cues, [{ kind: "start" }]);
+});
+
+test("打ち直しで手数が戻ると、開始の音を鳴らす", () => {
+  const before = hear([game("playing", 12)]);
+
+  const cues = soundCues(before, [game("playing", 0)]);
+
+  assert.deepEqual(cues, [{ kind: "start" }]);
+});
+
+test("手が進むと、打った側 (いまの手番の逆) の石の音を鳴らす", () => {
+  const before = hear([game("playing", 4)]);
+
+  const cues = soundCues(before, [game("playing", 5, "white")]);
+
+  assert.deepEqual(cues, [{ kind: "stone", color: "black" }]);
+});
+
+test("局が終わると、終了の音を 1 度だけ鳴らす", () => {
+  const playing = hear([game("playing", 59)]);
+  const finished = [game("finished", 60)];
+
+  const first = soundCues(playing, finished);
+  const second = soundCues(hear(finished), finished);
+
+  assert.deepEqual(first, [{ kind: "end" }]);
+  assert.deepEqual(second, []);
+});
+
+test("同時に始まった局の開始の音は、1 つにまとめる", () => {
+  const before = hear([game("waiting", 0), game("waiting", 0), game("playing", 7)]);
+  const next = [game("playing", 0), game("playing", 0), game("playing", 8, "white")];
+
+  const cues = mergeStarts(soundCues(before, next));
+
+  assert.deepEqual(cues, [{ kind: "start" }, { kind: "stone", color: "black" }]);
+});
+
+test("開始の音の選び方は、知っている値だけを受け付け、ほかはチャイムにする", () => {
+  assert.equal(parseStartSound("zundamon-amaama"), "zundamon-amaama");
+  assert.equal(parseStartSound("chime"), "chime");
+  assert.equal(parseStartSound(null), "chime");
+  assert.equal(parseStartSound("../evil"), "chime");
+});
