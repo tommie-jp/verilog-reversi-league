@@ -3,7 +3,7 @@
 league.run --progress <ファイル> が、1 手ごとに 1 行 (JSON Lines) を書き足す。
 このモジュールは、その書き足しと、読んで表にすることを受け持つ。
 
-行の形 (event で見分ける):
+行の形 (event で見分ける。どの行にも、書いた時刻 at (UNIX 時間の秒) が付く):
     {"event": "pairs", "pairs": [["黒の名前", "白の名前"], ...]}   最初に 1 回。打つ局の全部
     {"event": "move", "game": 0, "number": 1, "color": "black", "move": "f5",
      "black_discs": 4, "white_discs": 1, "depth": 7}                  1 手ごと。game は pairs の中の番号
@@ -12,6 +12,9 @@ league.run --progress <ファイル> が、1 手ごとに 1 行 (JSON Lines) を
 
 使い方:
     python3 -m league.progress <ファイル>      いまの進み具合を Markdown の表で出す
+
+終わる時刻の見込みは、その局のここまでの 1 手あたりの時間に、空いている升の数を掛けて出す。
+終盤は読み切れて速くなることが多いので、見込みは遅めに出やすい。
     1 分ごとに見るなら: watch -n 60 python3 -m league.progress <ファイル>
 """
 
@@ -20,6 +23,8 @@ from __future__ import annotations
 import json
 import sys
 import threading
+import time
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -29,19 +34,21 @@ STATE_FINISHED = "finished"
 
 _WINNER_LABELS = {"black": "黒の勝ち", "white": "白の勝ち", "draw": "引き分け"}
 _NO_VALUE = "-"
+_SQUARES = 64
 
 
 class ProgressWriter:
     """進み具合を 1 行ずつ書き足す。同時に打つ局 (スレッド) から呼んでも、行が混ざらない。"""
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, clock: Callable[[], float] = time.time) -> None:
         self._path = path
+        self._clock = clock
         self._lock = threading.Lock()
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("", encoding="utf-8")
 
     def _append(self, event: dict[str, object]) -> None:
-        line = json.dumps(event, ensure_ascii=False) + "\n"
+        line = json.dumps({**event, "at": self._clock()}, ensure_ascii=False) + "\n"
         with self._lock, self._path.open("a", encoding="utf-8") as file:
             file.write(line)
 
@@ -90,6 +97,21 @@ class GameProgress:
     depths: dict[str, int | None] = field(default_factory=lambda: {"black": None, "white": None})
     winner: str = ""
     reason: str = ""
+    # 最初の手と直前の手を書いた時刻。時刻の無い古い行からは None
+    # ここまでの手。(打った側, 升の名前か "pass") の並び。盤を描くのに使う
+    moves: tuple[tuple[str, str], ...] = ()
+    first_move_at: float | None = None
+    last_move_at: float | None = None
+
+    def estimated_end(self) -> float | None:
+        """終わる時刻の見込み (UNIX 時間の秒)。対局中で、2 手以上進んでいるときだけ出せる。"""
+        if self.state != STATE_PLAYING or self.number < 2:
+            return None
+        if self.first_move_at is None or self.last_move_at is None:
+            return None
+        seconds_per_move = (self.last_move_at - self.first_move_at) / (self.number - 1)
+        empties = _SQUARES - self.black_discs - self.white_discs
+        return self.last_move_at + seconds_per_move * empties
 
 
 def read_events(path: Path) -> list[dict[str, object]]:
@@ -114,6 +136,8 @@ def _apply(games: list[GameProgress], event: dict[str, object]) -> list[GameProg
         return games
     game = games[index]
     if kind == "move":
+        at = event.get("at")
+        at = float(at) if isinstance(at, (int, float)) else None
         game = replace(
             game,
             state=STATE_PLAYING,
@@ -122,6 +146,9 @@ def _apply(games: list[GameProgress], event: dict[str, object]) -> list[GameProg
             black_discs=event["black_discs"],
             white_discs=event["white_discs"],
             depths={**game.depths, event["color"]: event["depth"]},
+            moves=(*game.moves, (event["color"], event["move"])),
+            first_move_at=game.first_move_at if game.first_move_at is not None else at,
+            last_move_at=at,
         )
     elif kind == "end":
         game = replace(
@@ -143,7 +170,7 @@ def summarize(events: list[dict[str, object]]) -> list[GameProgress]:
     return games
 
 
-def _state_label(game: GameProgress) -> str:
+def state_label(game: GameProgress) -> str:
     if game.state == STATE_WAITING:
         return "待ち"
     if game.state == STATE_PLAYING:
@@ -152,29 +179,50 @@ def _state_label(game: GameProgress) -> str:
     return f"終わり ({label})" if game.reason == "normal" else f"終わり ({label}・{game.reason})"
 
 
-def _row(number: int, game: GameProgress) -> str:
+def end_label(end: float | None, now: float) -> str:
+    """終わる時刻の見込みを「18:23 JST (あと 14 分)」の形にする。"""
+    if end is None:
+        return _NO_VALUE
+    minutes = max(0, round((end - now) / 60))
+    return f"{time.strftime('%H:%M %Z', time.localtime(end))} (あと {minutes} 分)"
+
+
+def _row(number: int, game: GameProgress, now: float) -> str:
     if game.state == STATE_WAITING:
-        cells = [_NO_VALUE] * 5
+        cells = [_NO_VALUE] * 6
     else:
         cells = [
             str(game.number),
             f"{game.black_discs}-{game.white_discs}",
             game.move or _NO_VALUE,
             *(_NO_VALUE if game.depths[color] is None else str(game.depths[color]) for color in ("black", "white")),
+            end_label(game.estimated_end(), now),
         ]
-    return "| " + " | ".join([str(number), game.black, game.white, _state_label(game), *cells]) + " |"
+    return "| " + " | ".join([str(number), game.black, game.white, state_label(game), *cells]) + " |"
 
 
-def render(games: list[GameProgress]) -> str:
+def overall_end(games: list[GameProgress]) -> float | None:
+    """全部の局が終わる時刻の見込み。待ちの局か、見込みを出せない対局中の局があれば None。"""
+    playing = [game for game in games if game.state == STATE_PLAYING]
+    ends = [game.estimated_end() for game in playing]
+    if not playing or None in ends or any(game.state == STATE_WAITING for game in games):
+        return None
+    return max(end for end in ends if end is not None)
+
+
+def render(games: list[GameProgress], now: float | None = None) -> str:
     """局ごとのいまの様子を、Markdown の表にする。"""
+    now = time.time() if now is None else now
     finished = sum(game.state == STATE_FINISHED for game in games)
     playing = sum(game.state == STATE_PLAYING for game in games)
+    overall = overall_end(games)
     lines = [
         f"{len(games)} 局のうち、終わり {finished}・対局中 {playing}・待ち {len(games) - finished - playing}",
+        *([f"全部が終わる見込み: {end_label(overall, now)}"] if overall is not None else []),
         "",
-        "| 局 | 黒 | 白 | 状態 | 手数 | 石 (黒-白) | 直前の手 | 読み (黒) | 読み (白) |",
-        "| ---: | --- | --- | --- | ---: | --- | --- | ---: | ---: |",
-        *(_row(number, game) for number, game in enumerate(games, start=1)),
+        "| 局 | 黒 | 白 | 状態 | 手数 | 石 (黒-白) | 直前の手 | 読み (黒) | 読み (白) | 終わる見込み |",
+        "| ---: | --- | --- | --- | ---: | --- | --- | ---: | ---: | --- |",
+        *(_row(number, game, now) for number, game in enumerate(games, start=1)),
     ]
     return "\n".join(lines) + "\n"
 

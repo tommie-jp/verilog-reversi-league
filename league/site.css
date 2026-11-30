@@ -213,3 +213,14 @@ details.kifu[open] summary { border-bottom: none; }
 .rv-slider { width: 100%; margin: 8px 0 0; accent-color: var(--accent); }
 .rv-status { margin: 2px 0 0; font-size: 0.85rem; }
 .rv-score { margin: 0; color: var(--muted); font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 0.85rem; white-space: pre; }
+
+/* 打っている最中の対局のページ (league/live_server.mts・live_page.js) */
+.live-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 1rem; }
+.live-card { padding: 0.75rem; border: 1px solid color-mix(in srgb, currentColor 20%, transparent); border-radius: 8px; }
+.live-card h3 { margin: 0 0 0.25rem; }
+.live-card.is-finished { opacity: 0.75; }
+.live-card.is-waiting .rv-board { opacity: 0.4; }
+.live-players { margin: 0 0 0.5rem; overflow-wrap: anywhere; }
+.live-card dl { display: grid; grid-template-columns: auto 1fr; gap: 0.1rem 0.75rem; margin: 0.5rem 0 0; }
+.live-card dt { opacity: 0.7; }
+.live-card dd { margin: 0; }
