@@ -23,6 +23,8 @@ export interface Game {
   readonly startedAt: number | null;
   readonly firstMoveAt: number | null;
   readonly lastMoveAt: number | null;
+  // 局の終わりを書いた時刻。終わっていなければ null
+  readonly endedAt: number | null;
   // 手番の側と、その側が考え始めた時刻 (局の始まりか、直前の手の時刻)。終わった局は null
   readonly toMove: Color | null;
   readonly turnStartedAt: number | null;
@@ -33,6 +35,8 @@ export interface Game {
 
 export interface GameSnapshot extends Game {
   readonly estimatedEnd: number | null;
+  // 対戦時間 (秒)。局の始まりから終わりまで。終わっていないか、時刻が分からなければ null
+  readonly duration: number | null;
   // 実時間の 1 秒が、シミュレーションの何秒にあたるかの逆数 (実時間 / シミュレーションの時間)。分からなければ null
   readonly realPerSim: number | null;
 }

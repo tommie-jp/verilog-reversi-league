@@ -49,6 +49,17 @@ function endLabel(end: number | null): string {
   return `${time} (あと ${minutes} 分)`;
 }
 
+/** 対戦時間を「2 分 13 秒」の形にする。 */
+export function durationLabel(seconds: number | null): string {
+  if (seconds === null) return NO_VALUE;
+  const total = Math.round(seconds);
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const rest = total % 60;
+  if (hours > 0) return `${hours} 時間 ${minutes} 分 ${rest} 秒`;
+  return minutes > 0 ? `${minutes} 分 ${rest} 秒` : `${rest} 秒`;
+}
+
 export function secondsLabel(seconds: number): string {
   return `${Number(seconds.toFixed(1))} 秒`;
 }
@@ -179,7 +190,8 @@ function cardNode(game: GameSnapshot, number: number, settings: Settings): HTMLE
     ["石 (黒-白)", `${game.blackDiscs}-${game.whiteDiscs}`],
     ["直前の手", game.moves.length > 0 ? game.moves[game.moves.length - 1] : NO_VALUE],
     ["読み (黒・白)", `${depthLabel(game.depths.black)}・${depthLabel(game.depths.white)}`],
-    ["推定終了時刻", endLabel(game.estimatedEnd)],
+    // 終わった局は、推定終了時刻の代わりに、かかった時間を出す
+    game.state === "finished" ? ["対戦時間", durationLabel(game.duration)] : ["推定終了時刻", endLabel(game.estimatedEnd)],
   ];
   for (const [name, value] of rows) facts.append(element("dt", "", name), element("dd", "", value));
   card.append(facts);
@@ -192,6 +204,16 @@ export function summaryText(games: readonly GameSnapshot[], settings: Settings):
   let text = `${games.length} 局のうち、終わり ${count("finished")}・対局中 ${count("playing")}・待ち ${count("waiting")}`;
   const think = thinkTimeLabel(settings);
   if (think !== null) text += `。1 手の持ち時間: ${think}`;
+  // 全局が終わったら、最初の局の始まりから最後の局の終わりまでを、全体の対戦時間として出す
+  if (count("finished") === games.length) {
+    const starts = games.map((game) => game.startedAt ?? game.firstMoveAt);
+    const ends = games.map((game) => game.endedAt);
+    if (starts.every((value) => value !== null) && ends.every((value) => value !== null)) {
+      const whole = Math.max(...(ends as number[])) - Math.min(...(starts as number[]));
+      text += `。全局の対戦時間: ${durationLabel(whole)}`;
+    }
+    return text;
+  }
   const ends = games.filter((game) => game.state === "playing").map((game) => game.estimatedEnd);
   if (ends.length > 0 && count("waiting") === 0 && ends.every((end) => end !== null)) {
     text += `。全局の推定終了時刻: ${endLabel(Math.max(...(ends as number[])))}`;

@@ -117,6 +117,22 @@ test("実時間とシミュレーションの時間の比を、考えた時間�
   assert.equal(core.snapshot(core.summarize([PAIRS]))[0].realPerSim, null);
 });
 
+test("対戦時間は、局の始まりから終わりまで。終わっていなければ null", () => {
+  const events = [
+    PAIRS,
+    { event: "start", game: 0, at: 100 },
+    move(0, 1, "black", "f5", 4, 1, null, 130),
+    { event: "end", game: 0, winner: "black", reason: "normal", black_discs: 40, white_discs: 24, at: 233 },
+  ];
+  const games = core.snapshot(core.summarize(events));
+  assert.equal(games[0].duration, 133);
+  assert.equal(games[0].endedAt, 233);
+  assert.equal(games[1].duration, null);
+  // 局の始まりの時刻が無い古い行は、最初の手から数える
+  const old = core.summarize([PAIRS, move(0, 1, "black", "f5", 4, 1, null, 130), { event: "end", game: 0, winner: "black", reason: "normal", black_discs: 40, white_discs: 24, at: 190 }]);
+  assert.equal(core.duration(old[0]), 60);
+});
+
 test("1 手の持ち時間を pairs の行から取り出す", () => {
   const events = [{ ...PAIRS, think_seconds: 60, limit_seconds: 90 }];
   assert.deepEqual(core.message(events).settings, { thinkSeconds: 60, limitSeconds: 90 });

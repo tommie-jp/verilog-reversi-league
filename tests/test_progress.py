@@ -123,6 +123,19 @@ class ProgressTest(unittest.TestCase):
         writer.move(0, number=1, color="black", move="f5", black_discs=4, white_discs=1, depth=None, time_us=1500)
         self.assertEqual(read_events(self.path)[-1]["time_us"], 1500)
 
+    def test_a_finished_game_shows_how_long_it_took(self) -> None:
+        times = iter([0.0, 100.0, 130.0, 233.0])
+        writer = ProgressWriter(self.path, clock=lambda: next(times))
+        writer.pairs([("alice/a", "alice/b")])
+        writer.start(0)
+        writer.move(0, number=1, color="black", move="f5", black_discs=4, white_discs=1, depth=None)
+        writer.end(0, winner="black", reason="normal", black_discs=40, white_discs=24)
+        (game,) = summarize(read_events(self.path))
+        self.assertEqual(game.duration(), 133.0)
+        text = render([game], now=300.0)
+        self.assertIn("対戦時間 2 分 13 秒", text)
+        self.assertIn("全局の対戦時間: 2 分 13 秒", text)
+
     def test_play_pairs_writes_every_move_and_the_end_of_every_game(self) -> None:
         greedy, random = cpu("alice/greedy", "greedy"), cpu("alice/random", "random")
         pairs = round_robin_pairs([greedy, random], [])
