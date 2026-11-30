@@ -19,7 +19,8 @@
 //   MOxy・PA       相手の手・パス。自分の手を打つ (打てなければ PA)。対局中でなければ何もしない
 //   PI・VE・CA     +PI・+VE02verilog-ab・+CA ... を返す
 //   EB・EW・ED     対局の終わり。返事はしない
-//   BO・空の行     何もしない
+//   BO<64 文字>    対局中でなければ局面を覚え、次の SB・SW でその局面から始める (1 局だけ)。返事はしない
+//   空の行         何もしない
 //   それ以外       -00 を返す (改行が CR+LF でない行も)
 `default_nettype none
 
@@ -67,9 +68,11 @@ module reversi_top #(
     // 送る行の本文 (CR+LF は後で足す)
     localparam integer VE_LEN = 15;
     localparam [8*VE_LEN-1:0] VE_TEXT = "+VE02verilog-ab";
-    // BO は受け取っても何もしないので、一覧には入れない
-    localparam integer CA_LEN = 33;
-    localparam [8*CA_LEN-1:0] CA_TEXT = "+CA PI VE CA SB SW MO PA EB EW ED";
+    localparam integer CA_LEN = 36;
+    localparam [8*CA_LEN-1:0] CA_TEXT = "+CA PI VE CA SB SW MO PA BO EB EW ED";
+
+    // BO の行: "BO" と、盤の 64 文字 (a1, b1, ... h8 の順。'0' 空き・'1' 黒・'2' 白)
+    localparam [6:0] BO_LEN = 7'd66;
 
     localparam [2:0] MSG_MO  = 3'd0;
     localparam [2:0] MSG_PA  = 3'd1;
@@ -129,8 +132,9 @@ module reversi_top #(
     );
 
     // ---------------------------------------------------------------
-    // 行の受け取り (examples/01-verilog-legal-min と同じ)。行の頭の 4 文字と長さだけを覚える。
-    // 改行は CR+LF だけを認める。LF だけ・CR だけの行は、違反の行 (lbad) として渡す
+    // 行の受け取り (examples/01-verilog-legal-min が元)。行の頭の 4 文字と長さを覚える。
+    // 改行は CR+LF だけを認める。LF だけ・CR だけの行は、違反の行 (lbad) として渡す。
+    // BO の行は、盤の文字を届いた順に bo_black・bo_white に送り込む (64 文字そろうと、a1 がビット 0 に来る)
     // ---------------------------------------------------------------
     reg  [7:0] ch0, ch1, ch2, ch3;   // 受け取り中の行
     reg  [6:0] len;
@@ -141,6 +145,14 @@ module reversi_top #(
     reg        prev_cr;              // 直前の文字が CR
     reg        bad;                  // 受け取り中の行に、LF の続かない CR があった
     reg        lbad;                 // 受け取り終わった行は、改行が CR+LF でなかった
+    reg [63:0] bo_black, bo_white;   // BO の行の盤。次の BO の行が来るまで変わらない
+    reg  [6:0] bo_empties;           // 受け取り中の BO の行の、空きマスの数
+    reg        bo_bad;               // 受け取り中の BO の行に、盤の文字でないものがあった
+    reg        lbo_ok;               // 受け取り終わった行は、形の正しい BO だった
+    reg  [5:0] lbo_empties;          // その BO の盤の、空きマスの数
+
+    wire       rx_in_bo  = (ch0 == "B") && (ch1 == "O") && (len >= 7'd2);
+    wire       rx_square = (rx_data == "0") || (rx_data == "1") || (rx_data == "2");
 
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
@@ -152,6 +164,12 @@ module reversi_top #(
             prev_cr    <= 1'b0;
             bad        <= 1'b0;
             lbad       <= 1'b0;
+            bo_black    <= 64'd0;
+            bo_white    <= 64'd0;
+            bo_empties  <= 7'd0;
+            bo_bad      <= 1'b0;
+            lbo_ok      <= 1'b0;
+            lbo_empties <= 6'd0;
         end else begin
             if (line_taken) line_ready <= 1'b0;
             if (rx_valid) begin
@@ -163,9 +181,23 @@ module reversi_top #(
                     len        <= 7'd0;
                     lbad       <= bad || !prev_cr;  // 直前が CR でなければ違反
                     bad        <= 1'b0;
+                    // 石が 4 個より少ない盤 (空きマスが 60 より多い) は、局面として受け取らない
+                    lbo_ok      <= rx_in_bo && (len == BO_LEN) && !bo_bad && (bo_empties <= {1'b0, INIT_EMPTIES});
+                    lbo_empties <= bo_empties[5:0];
+                    bo_empties  <= 7'd0;
+                    bo_bad      <= 1'b0;
                 end else begin
                     if (prev_cr) bad <= 1'b1;  // CR のあとに LF 以外が来た
                     if (rx_data != 8'h0D) begin
+                        if (rx_in_bo) begin
+                            if (len < BO_LEN && rx_square) begin
+                                bo_black <= {rx_data == "1", bo_black[63:1]};
+                                bo_white <= {rx_data == "2", bo_white[63:1]};
+                                if (rx_data == "0") bo_empties <= bo_empties + 7'd1;
+                            end else begin
+                                bo_bad <= 1'b1;
+                            end
+                        end
                         case (len)
                             7'd0:    ch0 <= rx_data;
                             7'd1:    ch1 <= rx_data;
@@ -202,6 +234,8 @@ module reversi_top #(
     reg         playing;          // 対局中 (SB・SW から EB・EW・ED まで)
     reg  [63:0] gme, gop;         // 対局の盤 (自分の石・相手の石)
     reg  [5:0]  gempties;         // 対局の盤の空きマスの数
+    reg         start_valid;      // BO で局面を渡された。次の対局は bo_black・bo_white から始める
+    reg  [5:0]  start_empties;    // その局面の空きマスの数
 
     // 読んでいる局面 (これから打つ側が me)。ray_fill と square_weights はこの 2 つを見る
     reg  [63:0] me, op;
@@ -283,6 +317,10 @@ module reversi_top #(
 
     assign line_taken = (state == S_IDLE) && line_ready;
 
+    // 次の対局の開始局面
+    wire [63:0] start_black = start_valid ? bo_black : INIT_BLACK;
+    wire [63:0] start_white = start_valid ? bo_white : INIT_WHITE;
+
     // ---------------------------------------------------------------
     // 送る行
     // ---------------------------------------------------------------
@@ -358,6 +396,8 @@ module reversi_top #(
             gme        <= 64'd0;
             gop        <= 64'd0;
             gempties   <= INIT_EMPTIES;
+            start_valid   <= 1'b0;
+            start_empties <= INIT_EMPTIES;
             me         <= 64'd0;
             op         <= 64'd0;
             mv         <= 64'd0;
@@ -391,10 +431,12 @@ module reversi_top #(
                             msg   <= MSG_ERR;
                             state <= S_SEND;
                         end else if (is_sb || is_sw) begin
-                            playing  <= 1'b1;
-                            gme      <= is_sb ? INIT_BLACK : INIT_WHITE;
-                            gop      <= is_sb ? INIT_WHITE : INIT_BLACK;
-                            gempties <= INIT_EMPTIES;
+                            // BO で渡された局面があれば、そこから始める。渡された局面は 1 局だけに使う
+                            playing     <= 1'b1;
+                            gme         <= is_sb ? start_black : start_white;
+                            gop         <= is_sb ? start_white : start_black;
+                            gempties    <= start_valid ? start_empties : INIT_EMPTIES;
+                            start_valid <= 1'b0;
                             if (is_sb) state <= S_THINK;
                         end else if ((is_mo || is_pa) && !playing) begin
                             state <= S_IDLE;  // 対局中でないときの MO・PA は黙って捨てる
@@ -417,6 +459,11 @@ module reversi_top #(
                             state <= S_SEND;
                         end else if (is_end || is_bo || llen == 7'd0) begin
                             if (is_end) playing <= 1'b0;
+                            // 局面を受け取るのは、対局中でないときだけ。形の違う BO は捨てる
+                            if (is_bo && !playing) begin
+                                start_valid   <= lbo_ok;
+                                start_empties <= lbo_empties;
+                            end
                             state <= S_IDLE;
                         end else begin
                             msg   <= MSG_ERR;
