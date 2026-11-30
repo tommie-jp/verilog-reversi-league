@@ -1,5 +1,6 @@
 # 試験用の相手。GitHub の ID には連続したハイフンが使えないので、test--bot という参加者は現れない。
 # 管理者が置き、Verilog どうしの対戦を試すために使う。
+# ここを変えられるのは、リポジトリの持ち主の PR だけ (league/entries.py の changed_entry)。
 
 [cpus.highest]
 active = true
