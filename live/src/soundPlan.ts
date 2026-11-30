@@ -2,10 +2,15 @@
 // 実際に鳴らすのは sound.ts。
 import type { Color, GameSnapshot } from "../shared/progress.ts";
 
-/** 局が始まるとき・終わるときの音の選び方。メニューの「声」で選ぶ。 */
-export const START_SOUNDS = ["chime", "zundamon-amaama"] as const;
-export type StartSound = (typeof START_SOUNDS)[number];
-export const DEFAULT_START_SOUND: StartSound = "chime";
+/** 音の選び方。メニューの「声」で、イベント (開始・終了) ごとに選ぶ。 */
+export const SOUND_CHOICES = ["chime", "zundamon-amaama"] as const;
+export type SoundChoice = (typeof SOUND_CHOICES)[number];
+export const DEFAULT_SOUND_CHOICE: SoundChoice = "chime";
+
+/** 声を選べるイベント。石の音 (黒の手・白の手) は 1 秒ごとに鳴るので、声にしない。 */
+export const VOICED_EVENTS = ["start", "end"] as const;
+export type VoicedEvent = (typeof VOICED_EVENTS)[number];
+export type SoundChoices = Readonly<Record<VoicedEvent, SoundChoice>>;
 
 /** 音を決めるのに使う、局の様子の一部。 */
 export type SoundGame = Pick<GameSnapshot, "state" | "number" | "toMove" | "black" | "white">;
@@ -31,8 +36,16 @@ export function hear(games: readonly SoundGame[]): HeardGames {
 }
 
 /** 保存してあった選び方を読む。知らない値や、保存が無いときは、チャイムにする。 */
-export function parseStartSound(value: string | null): StartSound {
-  return START_SOUNDS.find((sound) => sound === value) ?? DEFAULT_START_SOUND;
+export function parseSoundChoice(value: string | null): SoundChoice {
+  return SOUND_CHOICES.find((choice) => choice === value) ?? DEFAULT_SOUND_CHOICE;
+}
+
+/**
+ * イベントごとに保存してあった選び方を読む。
+ * 保存が無いイベントは、前の版の選び方 (開始と終了で共通の 1 つ) を引き継ぐ。それも無ければチャイム。
+ */
+export function parseSoundChoices(saved: Readonly<Record<VoicedEvent, string | null>>, legacy: string | null): SoundChoices {
+  return { start: parseSoundChoice(saved.start ?? legacy), end: parseSoundChoice(saved.end ?? legacy) };
 }
 
 /**

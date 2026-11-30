@@ -1,22 +1,24 @@
 // 音: ゲーム開始・黒の手・白の手・終了で鳴らす。チャイムと石の音は、音のファイルを使わず Web Audio で作る。
-// ゲーム開始と終了の音は、メニューの「声」で、チャイムか声 (VOICEVOX:ずんだもん・あまあま の「開始します」「終了しました」) を選べる。
+// ゲーム開始の音と終了の音は、メニューの「声」で、それぞれチャイムか声 (VOICEVOX:ずんだもん・あまあま の「開始します」「終了しました」) を選べる。
 // ブラウザは人が操作するまで音を出させないので、「音を出す」のボタンを押してから鳴る (押すと切り替わる)。
 // つないだ直後に届く「いまの様子」では鳴らさず、そのあと変わった所 (局が始まった・手が進んだ・終わった) で鳴らす。
 import type { Color, GameSnapshot } from "../shared/progress.ts";
 import endVoiceUrl from "./assets/end-zundamon-amaama.wav";
 import startVoiceUrl from "./assets/start-zundamon-amaama.wav";
-import { hear, mergeRepeats, parseStartSound, soundCues } from "./soundPlan.ts";
-import type { Cue, HeardGames, StartSound } from "./soundPlan.ts";
+import { hear, mergeRepeats, parseSoundChoice, parseSoundChoices, soundCues, VOICED_EVENTS } from "./soundPlan.ts";
+import type { Cue, HeardGames, SoundChoices, VoicedEvent } from "./soundPlan.ts";
 
 const SOUND_KEY = "live-sound-on";
-const START_SOUND_KEY = "live-start-sound";
+// イベントごとの音の選び方を覚える所
+const CHOICE_KEYS: Readonly<Record<VoicedEvent, string>> = { start: "live-sound-start", end: "live-sound-end" };
+// 前の版 (開始と終了で共通の 1 つを選んでいた) が覚えた所。イベントごとの保存が無いときに引き継ぐ
+const LEGACY_CHOICE_KEY = "live-start-sound";
 const SOUND_VOLUME = 0.18;
 const VOICE_VOLUME = 0.9;
 // 前の声が終わるのを待って鳴らす声は、この秒数より先になるなら鳴らさない (声が溜まり続けないように)
 const MAX_VOICE_WAIT_SECONDS = 3;
 // 声で鳴らす音と、そのファイル
-const VOICE_URLS = { start: startVoiceUrl, end: endVoiceUrl } as const;
-type VoiceKind = keyof typeof VOICE_URLS;
+const VOICE_URLS: Readonly<Record<VoicedEvent, string>> = { start: startVoiceUrl, end: endVoiceUrl };
 // 黒の手は低く、白の手は高く鳴らす (Hz)
 const STONE_HZ: Readonly<Record<Color, number>> = { black: 330, white: 660 };
 const START_NOTES = [523.25, 659.25, 783.99]; // ド・ミ・ソ
@@ -26,9 +28,9 @@ let audio: AudioContext | null = null;
 let soundOn = false;
 // 局ごとの、前に見た様子 (鳴らすかどうかを決めるのに使う)。null なら、まだ 1 度も見ていない
 let heard: HeardGames | null = null;
-let startSound: StartSound = "chime";
+let choices: SoundChoices = { start: "chime", end: "chime" };
 // 声。読み込めたら入る。読み込めなければ null のままで、チャイムを鳴らす
-let voices: Readonly<Record<VoiceKind, AudioBuffer>> | null = null;
+let voices: Readonly<Record<VoicedEvent, AudioBuffer>> | null = null;
 let voiceLoading: Promise<void> | null = null;
 // 声が鳴り終わる時刻 (AudioContext の時刻)。次の声は、このあとに続けて鳴らす
 let voiceEndsAt = 0;
@@ -56,9 +58,9 @@ async function loadVoice(context: AudioContext, url: string): Promise<AudioBuffe
   return context.decodeAudioData(await response.arrayBuffer());
 }
 
-/** 声を選んでいれば、声のファイルを読み込む (1 度だけ)。読み込めなければ、メニューに理由を出す。 */
+/** どれかのイベントで声を選んでいれば、声のファイルを読み込む (1 度だけ)。読み込めなければ、メニューに理由を出す。 */
 function ensureVoice(): Promise<void> {
-  if (startSound === "chime" || audio === null) return Promise.resolve();
+  if (VOICED_EVENTS.every((event) => choices[event] === "chime") || audio === null) return Promise.resolve();
   const context = audio;
   voiceLoading ??= (async () => {
     try {
@@ -106,7 +108,7 @@ function play(cue: Cue): void {
   const context = audio;
   if (cue.kind === "stone") {
     tone(context, STONE_HZ[cue.color], 0, 0.09, "triangle", SOUND_VOLUME);
-  } else if (startSound !== "chime" && voices !== null) {
+  } else if (choices[cue.kind] !== "chime" && voices !== null) {
     speak(context, voices[cue.kind]);
   } else if (cue.kind === "start") {
     START_NOTES.forEach((note, i) => tone(context, note, i * 0.09, 0.16, "square", SOUND_VOLUME * 0.5));
@@ -124,24 +126,29 @@ export function soundChanges(next: readonly GameSnapshot[]): void {
   cues.forEach(play);
 }
 
-/** メニューの「声」(局が始まるとき・終わるときの音の選び方) を用意する。選ぶと、その音を試しに鳴らす。 */
-export function setUpStartSound(choices: HTMLElement, status: HTMLElement): void {
+/** メニューの「声」(開始の音・終了の音の選び方) を用意する。選ぶと、その音を試しに鳴らす。 */
+export function setUpSoundChoices(menu: HTMLElement, status: HTMLElement): void {
   showVoiceStatus = (text) => {
     status.textContent = text;
   };
-  startSound = parseStartSound(readSetting(START_SOUND_KEY));
-  const radios = [...choices.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
-  radios.forEach((radio) => {
-    radio.checked = radio.value === startSound;
-    radio.addEventListener("change", async () => {
-      if (!radio.checked) return;
-      startSound = parseStartSound(radio.value);
-      saveSetting(START_SOUND_KEY, startSound);
-      const chosen = startSound;
-      if (chosen === "chime") showVoiceStatus("");
-      await ensureVoice();
-      // 読み込みを待つ間に選び直されていたら、鳴らさない (選び直した側が鳴らす)
-      if (startSound === chosen) play({ kind: "start" });
+  choices = parseSoundChoices(
+    { start: readSetting(CHOICE_KEYS.start), end: readSetting(CHOICE_KEYS.end) },
+    readSetting(LEGACY_CHOICE_KEY),
+  );
+  VOICED_EVENTS.forEach((event) => {
+    const radios = [...menu.querySelectorAll<HTMLInputElement>(`input[type="radio"][name="sound-${event}"]`)];
+    radios.forEach((radio) => {
+      radio.checked = radio.value === choices[event];
+      radio.addEventListener("change", async () => {
+        if (!radio.checked) return;
+        const chosen = parseSoundChoice(radio.value);
+        choices = { ...choices, [event]: chosen };
+        saveSetting(CHOICE_KEYS[event], chosen);
+        if (VOICED_EVENTS.every((other) => choices[other] === "chime")) showVoiceStatus("");
+        await ensureVoice();
+        // 読み込みを待つ間に選び直されていたら、鳴らさない (選び直した側が鳴らす)
+        if (choices[event] === chosen) play({ kind: event });
+      });
     });
   });
 }

@@ -14,13 +14,21 @@
         <details class="live-menu" id="live-menu">
           <summary aria-label="メニュー" title="メニュー">☰</summary>
           <div class="live-menu-panel">
-            <fieldset id="live-start-sound">
-              <legend>声</legend>
-              <label><input type="radio" name="start-sound" value="chime" checked /> チャイム</label>
-              <label><input type="radio" name="start-sound" value="zundamon-amaama" /> ずんだもん（あまあま）</label>
-            </fieldset>
+            <div id="live-sound-choices">
+              <p class="live-menu-title">声</p>
+              <fieldset>
+                <legend>開始の音</legend>
+                <label><input type="radio" name="sound-start" value="chime" checked /> チャイム</label>
+                <label><input type="radio" name="sound-start" value="zundamon-amaama" /> ずんだもん（あまあま）</label>
+              </fieldset>
+              <fieldset>
+                <legend>終了の音</legend>
+                <label><input type="radio" name="sound-end" value="chime" checked /> チャイム</label>
+                <label><input type="radio" name="sound-end" value="zundamon-amaama" /> ずんだもん（あまあま）</label>
+              </fieldset>
+            </div>
             <p class="note">局が始まるときと終わるときの音。「音を出す」を押してあるときに鳴る。</p>
-            <p class="note" id="live-start-sound-status" role="status"></p>
+            <p class="note" id="live-sound-status" role="status"></p>
             <p class="note">声のクレジット: VOICEVOX:ずんだもん</p>
           </div>
         </details>

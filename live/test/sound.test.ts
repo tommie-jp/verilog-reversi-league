@@ -1,7 +1,7 @@
 // 進み具合のページの、鳴らす音を決める所 (src/soundPlan.ts) の試験。npm test (node --test) で動かす。
 import assert from "node:assert/strict";
 import test from "node:test";
-import { hear, mergeRepeats, parseStartSound, soundCues } from "../src/soundPlan.ts";
+import { hear, mergeRepeats, parseSoundChoice, parseSoundChoices, soundCues } from "../src/soundPlan.ts";
 import type { SoundGame } from "../src/soundPlan.ts";
 
 function game(state: SoundGame["state"], number: number, toMove: SoundGame["toMove"] = "black", black = "a/x", white = "a/y"): SoundGame {
@@ -72,9 +72,25 @@ test("同時に終わった局の終了の音は、1 つにまとめる。石の
   assert.deepEqual(cues, [{ kind: "end" }, { kind: "stone", color: "black" }, { kind: "stone", color: "black" }]);
 });
 
-test("開始の音の選び方は、知っている値だけを受け付け、ほかはチャイムにする", () => {
-  assert.equal(parseStartSound("zundamon-amaama"), "zundamon-amaama");
-  assert.equal(parseStartSound("chime"), "chime");
-  assert.equal(parseStartSound(null), "chime");
-  assert.equal(parseStartSound("../evil"), "chime");
+test("音の選び方は、知っている値だけを受け付け、ほかはチャイムにする", () => {
+  assert.equal(parseSoundChoice("zundamon-amaama"), "zundamon-amaama");
+  assert.equal(parseSoundChoice("chime"), "chime");
+  assert.equal(parseSoundChoice(null), "chime");
+  assert.equal(parseSoundChoice("../evil"), "chime");
+});
+
+test("開始と終了の音は、別々に選べる", () => {
+  const choices = parseSoundChoices({ start: "zundamon-amaama", end: "chime" }, null);
+
+  assert.deepEqual(choices, { start: "zundamon-amaama", end: "chime" });
+});
+
+test("イベントごとの保存が無ければ、前の版の選び方 (開始と終了で共通) を引き継ぐ", () => {
+  const inherited = parseSoundChoices({ start: null, end: null }, "zundamon-amaama");
+  const partly = parseSoundChoices({ start: "chime", end: null }, "zundamon-amaama");
+  const nothing = parseSoundChoices({ start: null, end: null }, null);
+
+  assert.deepEqual(inherited, { start: "zundamon-amaama", end: "zundamon-amaama" });
+  assert.deepEqual(partly, { start: "chime", end: "zundamon-amaama" });
+  assert.deepEqual(nothing, { start: "chime", end: "chime" });
 });
