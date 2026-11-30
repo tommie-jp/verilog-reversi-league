@@ -10,6 +10,7 @@
 #   コマンドを省くと scripts/check.sh を実行する。
 #   例: scripts/in-ci-env.sh scripts/synth.sh
 #       scripts/in-ci-env.sh tests/scripts-test.sh
+# scripts/battle.sh は、自分でこのスクリプトを通して動く (コンテナの中かどうかは IN_CI_ENV で見分ける)。
 set -euo pipefail
 # shellcheck source=scripts/lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -31,6 +32,6 @@ docker build --quiet --tag "$IMAGE" docker/ >/dev/null ||
 # shellcheck disable=SC2016
 docker run --rm --init --network none \
     --user "$(id -u):$(id -g)" \
-    --env ME="$id" --env HOME=/tmp --env BUILD_DIR="$CI_BUILD_DIR" \
+    --env ME="$id" --env HOME=/tmp --env BUILD_DIR="$CI_BUILD_DIR" --env IN_CI_ENV=1 \
     --volume "$PWD:/work" --workdir /work \
     "$IMAGE" bash -c 'scripts/versions.sh --check && echo && exec "$@"' bash "$@"

@@ -1,11 +1,13 @@
 """league.site (成績と履歴のページ) の試験。"""
 
 import copy
+import json
 import tempfile
 import unittest
 from pathlib import Path
 
 from league.history import add_round, empty_history, make_round
+from league.site import main as site_main
 from league.site import (
     format_date,
     format_time,
@@ -220,6 +222,18 @@ class RenderTest(unittest.TestCase):
 
     def test_version_1_games_have_no_record(self) -> None:
         self.assertIn("棋譜を記録していない", render_history(history(), REPO))
+
+    def test_preview_makes_the_pages_without_checking_that_results_are_a_round_robin(self) -> None:
+        # 手元の対戦の結果は main の entries/ どおりの総当たりではない。それでもページにする
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "results.json"
+            path.write_text(json.dumps(RESULTS), encoding="utf-8")
+            out = Path(tmp) / "site"
+            code = site_main(["preview", "--results", str(path), "--out", str(out)])
+            self.assertEqual(code, 0)
+            text = (out / "history.html").read_text(encoding="utf-8")
+        self.assertIn("alice/a", text)
+        self.assertIn("順位表", text)
 
     def test_write_site_makes_all_files(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

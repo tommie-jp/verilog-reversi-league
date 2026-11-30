@@ -15,7 +15,11 @@ build では、結果が main の entries/ どおりの総当たりかを league
 使い方:
     python3 -m league.site build --results <結果の JSON> --previous <前回の history.json> \\
         --commit <SHA> --date <YYYY-MM-DDTHH:MM:SSZ> --repo <owner/name> --out <出力先> [--summary <ファイル>]
+    python3 -m league.site preview --results <結果の JSON> --out <出力先> \\
+        [--commit <SHA>] [--date <YYYY-MM-DDTHH:MM:SSZ>] [--repo <owner/name>]
 --previous のファイルが無ければ、履歴は今回の 1 回分から始める。
+preview は、手元で打たせた結果 (scripts/battle.sh) を、Pages と同じ形のページにする。
+総当たりかどうかは確かめず、履歴も足さない。打っている最中の、途中までの結果でも作れる。
 """
 
 from __future__ import annotations
@@ -31,7 +35,7 @@ from typing import Any
 
 from league.audit import AuditError, audit_round_robin
 from league.entries import all_active_cpus
-from league.history import HistoryError, add_round, load_history, make_round
+from league.history import HistoryError, add_round, empty_history, load_history, make_round
 from league.opponents import REFERENCE_OPPONENTS
 from league.results import REASON_TEXT, ResultsError, load, standings
 from league.results import _escape as escape_markdown
@@ -450,29 +454,50 @@ def render_summary(item: dict[str, Any], repo: str) -> str:
     return "\n".join(lines) + "\n"
 
 
+PREVIEW_COMMIT = "0" * 40
+PREVIEW_REPO = "tommie-jp/verilog-reversi-league"
+
+
+def now_utc() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def build_history(args: argparse.Namespace) -> dict[str, Any]:
+    """結果が main の entries/ どおりの総当たりかを確かめてから、前回までの履歴に足す。"""
+    results = load(args.results)
+    audit_round_robin(
+        results,
+        [cpu.full_name for cpu in all_active_cpus()],
+        [REFERENCE_PREFIX + key for key in REFERENCE_OPPONENTS],
+    )
+    return add_round(load_history(args.previous), make_round(args.commit, args.date, results))
+
+
+def preview_history(args: argparse.Namespace) -> dict[str, Any]:
+    """手元の結果の 1 回分だけの履歴を作る。総当たりかどうかは確かめない。"""
+    one_round = make_round(args.commit or PREVIEW_COMMIT, args.date or now_utc(), load(args.results))
+    return add_round(empty_history(), one_round)
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description="成績と履歴のページを作る")
-    parser.add_argument("command", choices=["build"])
+    parser.add_argument("command", choices=["build", "preview"])
     parser.add_argument("--results", type=Path, required=True)
-    parser.add_argument("--previous", type=Path, required=True)
-    parser.add_argument("--commit", required=True)
-    parser.add_argument("--date", required=True)
-    parser.add_argument("--repo", required=True)
+    parser.add_argument("--previous", type=Path)
+    parser.add_argument("--commit")
+    parser.add_argument("--date")
+    parser.add_argument("--repo", default=PREVIEW_REPO)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--summary", type=Path, help="順位表の Markdown を足すファイル ($GITHUB_STEP_SUMMARY)")
     args = parser.parse_args(argv)
 
+    if args.command == "build" and not (args.previous and args.commit and args.date):
+        parser.error("build には --previous・--commit・--date が要ります")
     if not REPO_PATTERN.fullmatch(args.repo):
         print(f"エラー: --repo の形が違う: {args.repo}", file=sys.stderr)
         return 1
     try:
-        results = load(args.results)
-        audit_round_robin(
-            results,
-            [cpu.full_name for cpu in all_active_cpus()],
-            [REFERENCE_PREFIX + key for key in REFERENCE_OPPONENTS],
-        )
-        history = add_round(load_history(args.previous), make_round(args.commit, args.date, results))
+        history = build_history(args) if args.command == "build" else preview_history(args)
     except (ResultsError, AuditError, HistoryError) as error:
         print(f"エラー: {error}", file=sys.stderr)
         return 1
