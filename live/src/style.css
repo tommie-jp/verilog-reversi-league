@@ -113,7 +113,8 @@
 .live-menu[open] > summary { border-bottom: 1px solid color-mix(in srgb, currentColor 30%, transparent); }
 .live-menu-panel { position: absolute; left: 0; z-index: 10; width: max-content; max-width: min(20rem, calc(100vw - 32px)); margin-top: 0.4rem; padding: 0.75rem; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.2); }
 .live-menu-panel fieldset { margin: 0 0 0.5rem; padding: 0.4rem 0.75rem 0.6rem; border: 1px solid var(--line); border-radius: 6px; }
-.live-menu-panel legend { padding: 0 0.3rem; font-weight: 700; }
+.live-menu-title { margin: 0 0 0.4rem; font-weight: 700; }
+.live-menu-panel legend { padding: 0 0.3rem; font-size: 0.9rem; }
 .live-menu-panel label { display: block; padding: 0.15rem 0; cursor: pointer; }
 .live-menu-panel .note { margin: 0.3rem 0 0; font-size: 0.8rem; }
 .live-menu-panel .note:empty { display: none; }
