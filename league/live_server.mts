@@ -12,6 +12,7 @@
 //   - Node の標準のモジュールだけで動く。TypeScript のまま Node (22.18 以上) で実行する。npm install もビルドも要らない
 //
 // 使い方: node league/live_server.mts <進み具合のファイル> [ポート] [打ち直しの頼みのファイル]
+import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import type { Socket } from "node:net";
@@ -34,6 +35,7 @@ const PAGE = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="live-version" content="__VERSION__">
 <title>対局の進み具合</title>
 <link rel="stylesheet" href="style.css">
 <script src="replay.js" defer></script>
@@ -67,6 +69,16 @@ const PAGE = `<!doctype html>
 </body>
 </html>
 `;
+
+/**
+ * ページの版。ページと部品 (CSS・JavaScript) の中身から作る。開いたままのページは、WebSocket でつなぎ直しても
+ * HTML と JavaScript は古いまま (新しい欄が出ない) なので、ページに埋めた版とサーバーの版が違えば、ページが自分で読み直す。
+ */
+function pageVersion(): string {
+  const hash = crypto.createHash("sha1").update(PAGE);
+  for (const entry of Object.values(FILES)) hash.update(fs.readFileSync(path.join(HERE, entry.file)));
+  return hash.digest("hex").slice(0, 12);
+}
 
 const FILES: Readonly<Record<string, { file: string; type: string }>> = {
   "/style.css": { file: "site.css", type: "text/css; charset=utf-8" },
@@ -181,13 +193,16 @@ export function createServer(
 ): { server: http.Server; stop: () => void } {
   const sockets = new Set<Socket>();
   // ページに、打ち直しを受け付けるかと、持ち時間の上限も知らせる
-  const extra = { canRestart: controlPath !== null, maxThinkSeconds: core.MAX_THINK_SECONDS };
+  const version = pageVersion();
+  const extra = { canRestart: controlPath !== null, maxThinkSeconds: core.MAX_THINK_SECONDS, version };
   let latest = JSON.stringify({ ...core.message([]), ...extra });
 
   const server = http.createServer((request, response) => {
     const headers = { "Cache-Control": "no-store" };
     if (request.url === "/") {
-      response.writeHead(200, { ...headers, "Content-Type": "text/html; charset=utf-8" }).end(PAGE);
+      response
+        .writeHead(200, { ...headers, "Content-Type": "text/html; charset=utf-8" })
+        .end(PAGE.replace("__VERSION__", version));
       return;
     }
     const url = request.url ?? "";

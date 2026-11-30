@@ -191,7 +191,10 @@ test("ページと部品を返し、決まった道のほかは 404", async (t: 
   const { port } = await startServer(t);
   const page = await fetch(`http://127.0.0.1:${port}/`);
   assert.equal(page.status, 200);
-  assert.match(await page.text(), /live_page\.js/);
+  const html = await page.text();
+  assert.match(html, /live_page\.js/);
+  // ページには、サーバーの版を埋める (サーバーが新しくなったら、開いたままのページが読み直すのに使う)
+  assert.match(html, /<meta name="live-version" content="[0-9a-f]{12}">/);
   assert.equal((await fetch(`http://127.0.0.1:${port}/replay.js`)).status, 200);
   assert.equal((await fetch(`http://127.0.0.1:${port}/progress.jsonl`)).status, 404);
   assert.equal((await fetch(`http://127.0.0.1:${port}/..%2Fsite.py`)).status, 404);
@@ -219,6 +222,7 @@ test("WebSocket で、いまの様子と、書き足された手が押し出さ�
   });
   const head = messages[0].head ?? "";
   assert.match(head, /101 Switching Protocols/);
+  assert.match(String((messages[1] as { version?: string }).version), /^[0-9a-f]{12}$/);
   assert.match(head, /s3pPLMBiTxaQ9kYGzzhZRbK\+xOo=/);
   const last = (messages[messages.length - 1].games ?? [])[0];
   assert.deepEqual(last.moves, ["f5"]);
