@@ -12,8 +12,9 @@ OBJDUMP := $(CROSS)objdump
 # -O2: 速さを優先する。-Os より 2 割ほど考える時間が短い (プログラムは 4 KB の ROM に十分収まる)
 # -g: scripts/profile.sh が関数と行に直すのに使う。rom.v は変わらない
 # -fno-tree-loop-distribute-patterns: ループを memset の呼び出しに置き換えさせない (標準ライブラリが無いため)
+CFLAGS_EXTRA ?=
 CFLAGS  := -march=rv32i -mabi=ilp32 -O2 -g -ffreestanding -nostdlib -Wall -Wextra -Werror \
-           -fno-tree-loop-distribute-patterns
+           -fno-tree-loop-distribute-patterns $(CFLAGS_EXTRA)
 LDFLAGS := -T link.ld -Wl,--gc-sections -Wl,--no-warn-rwx-segments
 
 BUILD := build
