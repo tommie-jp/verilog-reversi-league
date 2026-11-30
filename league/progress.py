@@ -141,6 +141,14 @@ class GameProgress:
     started_at: float | None = None
     first_move_at: float | None = None
     last_move_at: float | None = None
+    ended_at: float | None = None  # 局の終わりを書いた時刻
+
+    def duration(self) -> float | None:
+        """対戦時間 (秒)。局の始まり (古い行では最初の手) から終わりまで。終わっていなければ None。"""
+        start = self.started_at if self.started_at is not None else self.first_move_at
+        if self.state != STATE_FINISHED or self.ended_at is None or start is None:
+            return None
+        return max(0.0, self.ended_at - start)
 
     def estimated_end(self) -> float | None:
         """終わる時刻の見込み (UNIX 時間の秒)。対局中で、見込みを出せるだけ手が進んでいるときだけ出す。
@@ -235,6 +243,7 @@ def _apply(games: list[GameProgress], event: dict[str, object]) -> list[GameProg
         game = replace(
             game,
             state=STATE_FINISHED,
+            ended_at=at,
             winner=event["winner"],
             reason=event["reason"],
             black_discs=event["black_discs"],
@@ -268,6 +277,36 @@ def end_label(end: float | None, now: float) -> str:
     return f"{time.strftime('%H:%M %Z', time.localtime(end))} (あと {minutes} 分)"
 
 
+def duration_label(seconds: float | None) -> str:
+    """対戦時間を「2 分 13 秒」の形にする。"""
+    if seconds is None:
+        return _NO_VALUE
+    total = round(seconds)
+    hours, rest = divmod(total, 3600)
+    minutes, secs = divmod(rest, 60)
+    if hours:
+        return f"{hours} 時間 {minutes} 分 {secs} 秒"
+    return f"{minutes} 分 {secs} 秒" if minutes else f"{secs} 秒"
+
+
+def _time_cell(game: GameProgress, now: float) -> str:
+    """終わった局は対戦時間、打っている局は推定終了時刻。"""
+    if game.state == STATE_FINISHED:
+        return f"対戦時間 {duration_label(game.duration())}"
+    return end_label(game.estimated_end(), now)
+
+
+def overall_duration(games: list[GameProgress]) -> float | None:
+    """全局が終わっていれば、最初の局の始まりから最後の局の終わりまで (秒)。"""
+    if not games or any(game.state != STATE_FINISHED for game in games):
+        return None
+    starts = [game.started_at if game.started_at is not None else game.first_move_at for game in games]
+    ends = [game.ended_at for game in games]
+    if None in starts or None in ends:
+        return None
+    return max(end for end in ends if end is not None) - min(start for start in starts if start is not None)
+
+
 def _row(number: int, game: GameProgress, now: float) -> str:
     if game.state == STATE_WAITING:
         cells = [_NO_VALUE] * 6
@@ -277,7 +316,7 @@ def _row(number: int, game: GameProgress, now: float) -> str:
             f"{game.black_discs}-{game.white_discs}",
             game.move or _NO_VALUE,
             *(_NO_VALUE if game.depths[color] is None else str(game.depths[color]) for color in ("black", "white")),
-            end_label(game.estimated_end(), now),
+            _time_cell(game, now),
         ]
     return "| " + " | ".join([str(number), game.black, game.white, state_label(game), *cells]) + " |"
 
@@ -298,12 +337,14 @@ def render(games: list[GameProgress], now: float | None = None, settings: Settin
     finished = sum(game.state == STATE_FINISHED for game in games)
     playing = sum(game.state == STATE_PLAYING for game in games)
     overall = overall_end(games)
+    whole = overall_duration(games)
     lines = [
         f"{len(games)} 局のうち、終わり {finished}・対局中 {playing}・待ち {len(games) - finished - playing}",
         *([f"1 手の持ち時間: {think}"] if think is not None else []),
         *([f"全局の推定終了時刻: {end_label(overall, now)}"] if overall is not None else []),
+        *([f"全局の対戦時間: {duration_label(whole)}"] if whole is not None else []),
         "",
-        "| 局 | 黒 | 白 | 状態 | 手数 | 石 (黒-白) | 直前の手 | 読み (黒) | 読み (白) | 推定終了時刻 |",
+        "| 局 | 黒 | 白 | 状態 | 手数 | 石 (黒-白) | 直前の手 | 読み (黒) | 読み (白) | 推定終了時刻・対戦時間 |",
         "| ---: | --- | --- | --- | ---: | --- | --- | ---: | ---: | --- |",
         *(_row(number, game, now) for number, game in enumerate(games, start=1)),
     ]

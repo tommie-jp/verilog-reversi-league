@@ -83,6 +83,7 @@ function newGame(black: unknown, white: unknown): Game {
     startedAt: null,
     firstMoveAt: null,
     lastMoveAt: null,
+    endedAt: null,
     toMove: null,
     turnStartedAt: null,
     realSeconds: 0,
@@ -131,6 +132,7 @@ export function applyEvent(games: readonly Game[], event: ProgressEvent): readon
     next = {
       ...game,
       state: STATE_FINISHED,
+      endedAt: at,
       winner: String(event.winner),
       reason: String(event.reason),
       blackDiscs: asNumber(event.black_discs, game.blackDiscs),
@@ -180,8 +182,19 @@ export function snapshot(games: readonly Game[]): GameSnapshot[] {
   return games.map((game) => ({
     ...game,
     estimatedEnd: estimatedEnd(game),
+    duration: duration(game),
     realPerSim: ratio(game.realSeconds, game.simSeconds) ?? overall,
   }));
+}
+
+/**
+ * 対戦時間 (秒)。局の始まりから終わりまで。終わっていなければ null。
+ * 局の始まりの時刻が無い古い行では、最初の手の時刻から数える (1 手目の考えた時間は入らない)。
+ */
+export function duration(game: Game): number | null {
+  const from = game.startedAt ?? game.firstMoveAt;
+  if (game.state !== STATE_FINISHED || game.endedAt === null || from === null) return null;
+  return Math.max(0, game.endedAt - from);
 }
 
 /** 最後の pairs の行から、1 手の持ち時間を取り出す。 */
