@@ -6,11 +6,12 @@
 
 使い方:
     python3 -m league.run --challenger alice/01-verilog-legal-min [--challenger alice/v2] \\
-        [--opponent bob/fast ...] [--opponent ref/random ...] [--all-opponents] \\
+        [--opponent bob/fast ...] [--opponent ref/random ...] [--all-opponents | --only-challengers] \\
         [--build build] [--max-clocks N] [--jobs N] [--output results.json]
     python3 -m league.run --round-robin [--build build] [--max-clocks N] [--jobs N] [--output results.json]
 --opponent を省くと、参考の相手の全員と打つ。--all-opponents なら、main にいる全員の対戦に出す CPU とも打ち、
 挑戦する CPU どうしも打つ (同じ参加者の CPU どうしも打つ)。
+--only-challengers なら、挑戦する CPU どうしだけで打つ (league.toml の [battle] opponents = "own")。
 --round-robin は、main にいる全員の対戦に出す CPU どうしと、参考の相手とを、1 組 2 局ずつ打たせる (順位表用)。
 --jobs を付けると、その数の局を同時に打たせる。考える時間はクロック数で数えるので、同時に打っても結果は変わらない。
 """
@@ -166,6 +167,8 @@ def run_round_robin(build: Path, max_clocks: int, jobs: int = 1) -> dict[str, ob
 
 def run_challenge(args: argparse.Namespace) -> dict[str, object]:
     challengers = [hdl_contestant(name, args.build, args.max_clocks) for name in args.challenger]
+    if args.only_challengers:
+        return run_league(challengers, [], among_challengers=True, jobs=args.jobs)
     names = list(args.opponent) or [REFERENCE_PREFIX + key for key in REFERENCE_OPPONENTS]
     if args.all_opponents:
         names += [REFERENCE_PREFIX + key for key in REFERENCE_OPPONENTS]
@@ -180,6 +183,7 @@ def main() -> None:
     parser.add_argument("--challenger", action="append", default=[], help="<ID>/<CPU 名>")
     parser.add_argument("--opponent", action="append", default=[], help="<ID>/<CPU 名> か ref/<名前>")
     parser.add_argument("--all-opponents", action="store_true", help="ほかの参加者の対戦に出す CPU 全員とも打つ")
+    parser.add_argument("--only-challengers", action="store_true", help="挑戦する CPU どうしだけで打つ")
     parser.add_argument("--build", type=Path, default=Path("build"))
     parser.add_argument("--max-clocks", type=int, default=DEFAULT_MAX_CLOCKS)
     parser.add_argument("--round-robin", action="store_true", help="main の全員の総当たり (順位表用)")
@@ -190,9 +194,13 @@ def main() -> None:
         parser.error("--jobs には 1 以上の数を渡してください")
 
     if args.round_robin:
-        if args.challenger or args.opponent or args.all_opponents:
-            parser.error("--round-robin は --challenger・--opponent・--all-opponents と一緒に使えません")
+        if args.challenger or args.opponent or args.all_opponents or args.only_challengers:
+            parser.error("--round-robin は --challenger・--opponent・--all-opponents・--only-challengers と一緒に使えません")
         results = run_round_robin(args.build, args.max_clocks, args.jobs)
+    elif args.only_challengers and (args.opponent or args.all_opponents):
+        parser.error("--only-challengers は --opponent・--all-opponents と一緒に使えません")
+    elif args.only_challengers and len(args.challenger) < 2:
+        parser.error("--only-challengers には --challenger を 2 つ以上付けてください")
     elif args.challenger:
         results = run_challenge(args)
     else:

@@ -67,6 +67,11 @@ class RoundRobinTest(unittest.TestCase):
         )
         self.assertEqual(len(pairs), 6 + 3 * 2)
 
+    def test_without_opponents_only_challengers_play_each_other(self) -> None:
+        challengers = [hdl("alice/a"), hdl("alice/b")]
+        pairs = names(challenge_pairs(challengers, [], among_challengers=True))
+        self.assertEqual(pairs, [("alice/b", "alice/a"), ("alice/a", "alice/b")])
+
     def test_no_pair_is_played_twice(self) -> None:
         cpus = [hdl("alice/a"), hdl("bob/b"), hdl("carol/c")]
         pairs = names(round_robin_pairs(cpus, [ref("ref/random")]))

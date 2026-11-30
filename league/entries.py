@@ -8,12 +8,17 @@
         └── src/*.v
 
 league.toml の形:
+    [battle]                 # 省いてよい
+    opponents = "all"        # 投稿の PR の対戦で打つ相手。"all" (既定) は全員、
+                             # "own" は自分の対戦に出す CPU どうしだけ (2 つ以上要る)
+
     [cpus.<CPU 名>]
     active = true            # true なら対戦に出す。true にできるのは MAX_ACTIVE_CPUS 個まで
 
 使い方:
     python3 -m league.entries check <ID>            設定を確かめる
     python3 -m league.entries active <ID>           対戦に出す CPU の名前を 1 行に 1 つ出す
+    python3 -m league.entries opponents <ID>        投稿の PR の対戦で打つ相手 (all か own) を出す
     python3 -m league.entries all-active            全員の対戦に出す CPU を <ID>/<CPU 名> で出す
     python3 -m league.entries changed-entry <PR を出した人の ID> <リポジトリの持ち主>
         標準入力のパス (PR が変えたファイル) から、変えた置き場所の ID を出す。変えてはいけなければ断る
@@ -35,6 +40,9 @@ from pathlib import Path
 ENTRIES_DIR = Path("entries")
 CONFIG_NAME = "league.toml"
 MAX_ACTIVE_CPUS = 3
+# 投稿の PR の対戦で打つ相手。all は参考の相手・ほかの参加者・自分の CPU どうし、own は自分の CPU どうしだけ
+BATTLE_OPPONENTS = ("all", "own")
+DEFAULT_BATTLE_OPPONENTS = "all"
 
 ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}", re.ASCII)
 CPU_NAME_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,31}", re.ASCII)
@@ -72,8 +80,24 @@ def check_id(owner: str) -> None:
         raise EntryError(f"{owner} は参考の相手の名前に使うので、参加者の ID には使えません")
 
 
+@dataclass(frozen=True)
+class Entry:
+    cpus: tuple[Cpu, ...]
+    opponents: str
+
+
 def load_cpus(owner: str, root: Path = Path(".")) -> list[Cpu]:
     """entries/<owner>/league.toml を読み、確かめてから CPU の並びを返す。"""
+    return list(load_entry(owner, root).cpus)
+
+
+def battle_opponents(owner: str, root: Path = Path(".")) -> str:
+    """投稿の PR の対戦で打つ相手 (BATTLE_OPPONENTS のどれか)。"""
+    return load_entry(owner, root).opponents
+
+
+def load_entry(owner: str, root: Path = Path(".")) -> Entry:
+    """entries/<owner>/league.toml を読み、確かめてから返す。"""
     check_id(owner)
     config_path = root / ENTRIES_DIR / owner / CONFIG_NAME
     if not config_path.is_file():
@@ -83,7 +107,7 @@ def load_cpus(owner: str, root: Path = Path(".")) -> list[Cpu]:
     except (tomllib.TOMLDecodeError, UnicodeDecodeError) as error:
         raise EntryError(f"{config_path} を読めません: {error}") from error
 
-    unknown = set(config) - {"cpus"}
+    unknown = set(config) - {"cpus", "battle"}
     if unknown:
         raise EntryError(f"{config_path} に知らない項目があります: {', '.join(sorted(unknown))}")
     table = config.get("cpus", {})
@@ -101,7 +125,26 @@ def load_cpus(owner: str, root: Path = Path(".")) -> list[Cpu]:
             f"active = true の CPU が {len(active)} 個あります ({', '.join(active)})。"
             f"{MAX_ACTIVE_CPUS} 個までにして、残りは active = false にしてください"
         )
-    return cpus
+    opponents = _parse_battle(config.get("battle", {}), config_path)
+    if opponents == "own" and len(active) < 2:
+        raise EntryError(
+            f'{config_path} の opponents = "own" は、自分の CPU どうしで打つので、'
+            "active = true の CPU が 2 つ以上要ります"
+        )
+    return Entry(cpus=tuple(cpus), opponents=opponents)
+
+
+def _parse_battle(value: object, config_path: Path) -> str:
+    if not isinstance(value, dict):
+        raise EntryError(f"{config_path} の battle は [battle] の表にしてください")
+    unknown = set(value) - {"opponents"}
+    if unknown:
+        raise EntryError(f"{config_path} の [battle] に知らない項目があります: {', '.join(sorted(unknown))}")
+    opponents = value.get("opponents", DEFAULT_BATTLE_OPPONENTS)
+    if opponents not in BATTLE_OPPONENTS:
+        choices = " か ".join(f'"{choice}"' for choice in BATTLE_OPPONENTS)
+        raise EntryError(f"{config_path} の [battle] の opponents は {choices} にしてください")
+    return opponents
 
 
 def _check_case_collision(names: list[str], config_path: Path) -> None:
@@ -195,6 +238,8 @@ def main(argv: list[str]) -> int:
         elif command == "active" and len(args) == 1:
             for cpu in active_cpus(args[0]):
                 print(cpu.name)
+        elif command == "opponents" and len(args) == 1:
+            print(battle_opponents(args[0]))
         elif command == "all-active" and not args:
             for cpu in all_active_cpus():
                 print(cpu.full_name)
