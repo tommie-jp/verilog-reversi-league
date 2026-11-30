@@ -44,7 +44,9 @@ shift $((OPTIND - 1))
 (($# == 0)) || die "$USAGE"
 [[ "$think" == ci || "$think" =~ ^[1-9][0-9]?$ ]] || die "-t には 1〜99 の秒数か ci を渡してください: $think"
 
-[[ "$port" =~ ^[1-9][0-9]{3,4}$ ]] && ((port <= 65535)) || die "-p には 1000〜65535 のポートを渡してください: $port"
+if ! [[ "$port" =~ ^[1-9][0-9]{3,4}$ ]] || ((port > 65535)); then
+    die "-p には 1000〜65535 のポートを渡してください: $port"
+fi
 
 # コンテナの外: 進み具合のページのサーバーを立ててから、コンテナの中で自分を実行し直す。
 # コンテナにはネットワークを渡さないので、サーバーは外で動かし、進み具合のファイルを見張らせる
@@ -52,6 +54,8 @@ if [[ -z "${IN_CI_ENV:-}" ]]; then
     cd_repo_root
     id=$(resolve_id)
     server_pid=""
+    # trap から呼ぶ
+    # shellcheck disable=SC2329
     stop_server() {
         [[ -z "$server_pid" ]] || kill "$server_pid" 2>/dev/null || true
     }

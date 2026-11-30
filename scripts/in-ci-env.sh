@@ -23,6 +23,15 @@ require_cmd docker
 id=$(resolve_id)
 (($# > 0)) || set -- scripts/check.sh
 
+# 手元の時間帯を、TZ の書き方 (<JST>-09:00 など) にする。コンテナに時間帯のデータが無くても通じる書き方。
+# 向きは UTC からの差と逆 (UTC+9 なら -09:00)。コンテナの中の時刻の表示を、手元の時刻に合わせるのに使う
+host_timezone() {
+    local offset sign
+    offset=$(date +%z)
+    if [[ "${offset:0:1}" == "+" ]]; then sign="-"; else sign="+"; fi
+    printf '<%s>%s%s:%s\n' "$(date +%Z)" "$sign" "${offset:1:2}" "${offset:3:2}"
+}
+
 echo "== CI と同じ道具の Docker イメージを用意する ($IMAGE)"
 docker build --quiet --tag "$IMAGE" docker/ >/dev/null ||
     die "Docker イメージを作れません。docker が動いているか、ネットワークにつながっているかを確かめてください"
@@ -31,6 +40,6 @@ docker build --quiet --tag "$IMAGE" docker/ >/dev/null ||
 # shellcheck disable=SC2016
 docker run --rm --init --network none \
     --user "$(id -u):$(id -g)" \
-    --env ME="$id" --env HOME=/tmp --env BUILD_DIR="$CI_BUILD_DIR" --env IN_CI_ENV=1 \
+    --env ME="$id" --env HOME=/tmp --env BUILD_DIR="$CI_BUILD_DIR" --env IN_CI_ENV=1 --env TZ="$(host_timezone)" \
     --volume "$PWD:/work" --workdir /work \
     "$IMAGE" bash -c 'scripts/versions.sh --check && echo && exec "$@"' bash "$@"
