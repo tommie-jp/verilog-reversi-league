@@ -138,6 +138,12 @@ details.kifu[open] summary { border-bottom: none; }
 .kifu i { display: inline-block; width: 0.75em; height: 0.75em; border-radius: 50%; }
 .kifu .b i { background: #111; border: 1px solid #9a9a9a; }
 .kifu .w i { background: #fff; border: 1px solid #888; }
+/* 手ごとの時間。手の右に小さく出す */
+.kifu ol.has-times { grid-template-columns: repeat(auto-fill, minmax(6.6rem, 1fr)); }
+.kifu .t { margin-left: auto; padding-right: 4px; color: var(--muted); font-size: 0.7rem; white-space: nowrap; }
+.kifu-times { margin: 0 0 6px; color: var(--muted); font-size: 0.85rem; }
+/* 狭い画面では、黒と白の間で折り返す (「合計」と数の間では折らない) */
+.kifu-times span { white-space: nowrap; }
 .kifu-text { margin-top: 0; margin-bottom: 4px; max-width: min(44rem, calc(100vw - 140px)); word-break: break-all; color: var(--muted); }
 
 /* 棋譜: 再生の盤と、手の一覧を横に並べる (狭い画面では縦に) */
