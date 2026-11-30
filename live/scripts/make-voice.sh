@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 進み具合のページの「開始します」の声 (src/assets/start-zundamon-amaama.wav) を作り直す。
+# 進み具合のページの声 (src/assets/ の「開始します」と「終了しました」) を作り直す。
 #   - VOICEVOX のエンジンを Docker で立て、HTTP の API で合成する。エンジンの版は固定する
 #   - 最初の 1 回はイメージ (約 2 GB) を取ってくるので数分かかる
 #   - 声: VOICEVOX:ずんだもん (あまあま)。使うときの決まりは live/README.md の「声」
@@ -11,7 +11,8 @@ readonly PORT=50021
 readonly ENGINE="http://127.0.0.1:${PORT}"
 readonly SPEAKER_NAME="ずんだもん"
 readonly STYLE_NAME="あまあま"
-readonly TEXT="開始します"
+# 作るファイルの名前 (src/assets/<名前>-zundamon-amaama.wav) と、話す言葉
+declare -rA TEXTS=([start]="開始します" [end]="終了しました")
 readonly START_TIMEOUT_SECONDS=180
 
 die() {
@@ -24,7 +25,6 @@ for cmd in docker curl python3; do
 done
 
 out_dir="$(cd "$(dirname "$0")/../src/assets" && pwd)" || die "live/src/assets がありません"
-readonly OUT="${out_dir}/start-zundamon-amaama.wav"
 
 work="$(mktemp -d)"
 container=""
@@ -66,13 +66,16 @@ print(ids[0])
 PY
 )" || die "声の番号を決められません"
 
-curl --silent --fail --request POST --get \
-    --data-urlencode "text=${TEXT}" --data-urlencode "speaker=${style_id}" \
-    "${ENGINE}/audio_query" >"${work}/query.json" || die "読みを作れません"
-curl --silent --fail --request POST --header "Content-Type: application/json" \
-    --data-binary "@${work}/query.json" \
-    "${ENGINE}/synthesis?speaker=${style_id}" >"${work}/voice.wav" || die "声を合成できません"
-
-[[ -s "${work}/voice.wav" ]] || die "合成した声が空です"
-mv "${work}/voice.wav" "$OUT"
-echo "作った: ${OUT} (${SPEAKER_NAME}・${STYLE_NAME}・番号 ${style_id}・「${TEXT}」)" >&2
+for name in "${!TEXTS[@]}"; do
+    text="${TEXTS[$name]}"
+    out="${out_dir}/${name}-zundamon-amaama.wav"
+    curl --silent --fail --request POST --get \
+        --data-urlencode "text=${text}" --data-urlencode "speaker=${style_id}" \
+        "${ENGINE}/audio_query" >"${work}/query.json" || die "「${text}」の読みを作れません"
+    curl --silent --fail --request POST --header "Content-Type: application/json" \
+        --data-binary "@${work}/query.json" \
+        "${ENGINE}/synthesis?speaker=${style_id}" >"${work}/voice.wav" || die "「${text}」の声を合成できません"
+    [[ -s "${work}/voice.wav" ]] || die "合成した「${text}」の声が空です"
+    mv "${work}/voice.wav" "$out"
+    echo "作った: ${out} (${SPEAKER_NAME}・${STYLE_NAME}・番号 ${style_id}・「${text}」)" >&2
+done

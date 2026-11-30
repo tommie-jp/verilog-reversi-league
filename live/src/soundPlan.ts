@@ -2,7 +2,7 @@
 // 実際に鳴らすのは sound.ts。
 import type { Color, GameSnapshot } from "../shared/progress.ts";
 
-/** 局が始まるときの音の選び方。メニューの「声」で選ぶ。 */
+/** 局が始まるとき・終わるときの音の選び方。メニューの「声」で選ぶ。 */
 export const START_SOUNDS = ["chime", "zundamon-amaama"] as const;
 export type StartSound = (typeof START_SOUNDS)[number];
 export const DEFAULT_START_SOUND: StartSound = "chime";
@@ -54,8 +54,7 @@ export function soundCues(before: HeardGames | null, next: readonly SoundGame[])
   });
 }
 
-/** 開始の音を 1 つにまとめる (同時に始まった局の声が重ならないように)。ほかの音はそのまま。 */
-export function mergeStarts(cues: readonly Cue[]): Cue[] {
-  const firstStart = cues.findIndex((cue) => cue.kind === "start");
-  return cues.filter((cue, i) => cue.kind !== "start" || i === firstStart);
+/** 開始の音と終了の音を、それぞれ 1 つにまとめる (同時に始まった・終わった局の声が重ならないように)。石の音はそのまま。 */
+export function mergeRepeats(cues: readonly Cue[]): Cue[] {
+  return cues.filter((cue, i) => cue.kind === "stone" || cues.findIndex((other) => other.kind === cue.kind) === i);
 }
