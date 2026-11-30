@@ -2,6 +2,10 @@
 # active = true の CPU だけが対戦する。true にできるのは 3 つまで。
 # 4 つ目を出したいときは、どれか 1 つを active = false にする (ディレクトリは消さなくてよい)。
 
+# PR の対戦では、自分の CPU どうしだけで打つ (参考の相手やほかの参加者とは打たない)。
+[battle]
+opponents = "own"
+
 [cpus.01-verilog-legal-min]
 active = true
 
