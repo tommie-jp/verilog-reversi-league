@@ -23,11 +23,12 @@ from pathlib import Path
 
 from league.entries import all_active_cpus
 from league.opponents import REFERENCE_OPPONENTS
-from league.referee import GameResult, play_game
+from league.referee import CLOCK_HZ, GameResult, play_game
 from league.results import MAX_DETAIL_CHARS, RESULTS_VERSION
 
 REFERENCE_PREFIX = "ref/"
-DEFAULT_MAX_CLOCKS = 27_000_000  # 1 手 1 秒 (27 MHz)
+MOVE_TIME_LIMIT_S = 60  # 制限時間は 1 手 1 分。超えると時間切れで、その局の負け
+DEFAULT_MAX_CLOCKS = MOVE_TIME_LIMIT_S * CLOCK_HZ  # 16.2 億クロック (27 MHz)
 
 
 @dataclass(frozen=True)
@@ -77,6 +78,7 @@ def game_record(result: GameResult) -> dict[str, object]:
         "white_discs": result.white_discs,
         "plies": len(result.moves),
         "moves": list(result.moves),
+        "times_us": list(result.times_us),
     }
 
 

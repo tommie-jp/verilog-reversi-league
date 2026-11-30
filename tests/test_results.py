@@ -3,7 +3,7 @@
 import copy
 import unittest
 
-from league.results import ResultsError, render_markdown, standings, validate
+from league.results import MAX_TIME_US, ResultsError, render_markdown, standings, validate
 from tests.helpers import round_robin_results
 
 GOOD = {
@@ -61,6 +61,14 @@ V2 = {
 }
 
 
+def v3() -> dict:
+    """version 3 の結果。手ごとの時間 (マイクロ秒。測れない相手は null) が付く。"""
+    data = copy.deepcopy(V2)
+    data["version"] = 3
+    data["games"][0]["times_us"] = [523, None]
+    return data
+
+
 class ResultsTest(unittest.TestCase):
     def test_good_results_pass(self) -> None:
         self.assertEqual(validate(copy.deepcopy(GOOD)), GOOD)
@@ -93,11 +101,36 @@ class ResultsTest(unittest.TestCase):
             "手数と合わない": lambda d: d["games"][0]["moves"].append("pass"),
             "文字列でない手": lambda d: d["games"][0]["moves"].__setitem__(0, 5),
             "version 1 に棋譜": lambda d: d.update(version=1),
-            "知らない version": lambda d: d.update(version=3),
+            "version 3 なのに時間が無い": lambda d: d.update(version=3),
+            "知らない version": lambda d: d.update(version=4),
         }
         for name, change in cases.items():
             data = copy.deepcopy(V2)
             change(data)
+            with self.subTest(name=name), self.assertRaises(ResultsError):
+                validate(data)
+
+    def test_version_3_results_with_times_pass(self) -> None:
+        validate(v3())
+
+    def test_version_2_results_with_times_are_rejected(self) -> None:
+        data = v3()
+        data["version"] = 2
+        with self.assertRaises(ResultsError):
+            validate(data)
+
+    def test_bad_times_are_rejected(self) -> None:
+        cases = {
+            "時間が無い": lambda g: g.pop("times_us"),
+            "手数と合わない": lambda g: g["times_us"].append(1),
+            "負の時間": lambda g: g["times_us"].__setitem__(0, -1),
+            "大きすぎる時間": lambda g: g["times_us"].__setitem__(0, MAX_TIME_US + 1),
+            "整数でない時間": lambda g: g["times_us"].__setitem__(0, 1.5),
+            "真偽値の時間": lambda g: g["times_us"].__setitem__(0, True),
+        }
+        for name, change in cases.items():
+            data = v3()
+            change(data["games"][0])
             with self.subTest(name=name), self.assertRaises(ResultsError):
                 validate(data)
 

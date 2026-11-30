@@ -18,9 +18,10 @@ from typing import Any
 
 from league.referee import REASONS
 
-# version 1 は棋譜 (moves) なし。読むことはできるが、新しく作るのは version 2
-RESULTS_VERSION = 2
-SUPPORTED_VERSIONS = (1, 2)
+# version 1 は棋譜 (moves) なし、version 2 は手ごとの時間 (times_us) なし。
+# 読むことはできるが、新しく作るのは version 3
+RESULTS_VERSION = 3
+SUPPORTED_VERSIONS = (1, 2, 3)
 MAX_GAMES = 2000
 MAX_DETAIL_CHARS = 200
 MAX_PLIES = 128
@@ -34,6 +35,10 @@ WINNERS = ("black", "white", "draw")
 MOVE_PATTERN = re.compile(r"[a-h][1-8]|pass", re.ASCII)
 GAME_KEYS = frozenset({"black", "white", "winner", "reason", "detail", "black_discs", "white_discs", "plies"})
 GAME_KEYS_WITH_MOVES = GAME_KEYS | {"moves"}
+GAME_KEYS_WITH_TIMES = GAME_KEYS_WITH_MOVES | {"times_us"}
+GAME_KEYS_BY_VERSION = {1: GAME_KEYS, 2: GAME_KEYS_WITH_MOVES, 3: GAME_KEYS_WITH_TIMES}
+# 1 手の時間 (マイクロ秒) の上限。制限時間 (1 分) より大きくして、手元で制限を延ばした対局も読めるようにする
+MAX_TIME_US = 3_600_000_000
 KINDS = ("hdl", "reference")
 
 REASON_TEXT = {
@@ -73,12 +78,22 @@ def _check_moves(game: dict[str, Any]) -> None:
     )
 
 
+def _check_times(game: dict[str, Any]) -> None:
+    """手ごとの時間。クロックを数えない相手 (参考の相手) の手は None。"""
+    times = game["times_us"]
+    _require(isinstance(times, list) and len(times) == game["plies"], "times_us が手数 (plies) と合わない")
+    _require(
+        all(time is None or _is_int(time, 0, MAX_TIME_US) for time in times),
+        "times_us に時間の形でないものがある",
+    )
+
+
 def validate(data: Any) -> dict[str, Any]:
     """結果の JSON を確かめる。形か値が違えば ResultsError。"""
     _require(isinstance(data, dict), "一番外が object でない")
     _require(set(data) == {"version", "challengers", "players", "games"}, "一番外の項目が違う")
     _require(data["version"] in SUPPORTED_VERSIONS, "version が違う")
-    game_keys = GAME_KEYS_WITH_MOVES if data["version"] >= 2 else GAME_KEYS
+    game_keys = GAME_KEYS_BY_VERSION[data["version"]]
 
     players = data["players"]
     _require(isinstance(players, dict) and 0 < len(players) <= MAX_PLAYERS, "players が違う")
@@ -106,6 +121,8 @@ def validate(data: Any) -> dict[str, Any]:
         _require(_is_int(game["plies"], 0, MAX_PLIES), "plies が違う")
         if "moves" in game_keys:
             _check_moves(game)
+        if "times_us" in game_keys:
+            _check_times(game)
     return data
 
 

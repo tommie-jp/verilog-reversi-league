@@ -8,6 +8,11 @@
 // - 返事が要らない行のあとは、少しだけクロックを進めてから次の行を待つ
 //
 // クロックを数えるのは返事を待つ間だけなので、結果は毎回同じになる。
+// 数え始めは、審判の行を DUT に送り終えた時。数え終わりは、返事の行を最後まで受け取った時。
+//
+// 環境変数 RUP_TIME_FD に口 (ファイル記述子) の番号があれば、返事の行を出す前に、
+// 返事までのクロック数を 10 進の 1 行でその口に書く。審判 (league/referee.py) が棋譜に時間を残すのに使う。
+// 標準出力とは別の口なので、DUT の出力でこの数を偽ることはできない。
 //
 // 使い方: Vreversi_top [--max-clocks <1 手のクロック数の上限>]
 // 終了コード: 0 = 標準入力が閉じた, 2 = 時間切れ, 3 = UART の形が違う, 64 = 引数の誤り
@@ -21,6 +26,8 @@
 #include <memory>
 #include <string>
 
+#include <unistd.h>
+
 #include "Vreversi_top.h"
 #include "verilated.h"
 
@@ -28,7 +35,8 @@ namespace {
 
 constexpr uint64_t kClockHz = 27'000'000;
 constexpr uint64_t kBaud = 115'200;
-constexpr uint64_t kDefaultMaxClocks = 27'000'000;  // 1 秒
+constexpr uint64_t kDefaultMaxClocks = 60 * kClockHz;  // 制限時間は 1 手 1 分
+constexpr const char* kTimeFdEnv = "RUP_TIME_FD";
 constexpr uint64_t kResetClocks = 16;
 constexpr uint64_t kByteClocks = 10 * kClockHz / kBaud;
 // 返事の要らない行のあと、DUT が何か返すのを待つクロック数
@@ -180,6 +188,28 @@ void Emit(const std::string& line) {
     std::fflush(stdout);
 }
 
+// 環境変数の口の番号。無ければ -1 (時間を書かない)
+int TimeFd() {
+    const char* text = std::getenv(kTimeFdEnv);
+    if (text == nullptr || *text == '\0') return -1;
+    char* end = nullptr;
+    const long fd = std::strtol(text, &end, 10);
+    if (*end != '\0' || fd < 3 || fd > 1023) {
+        std::cerr << "harness: " << kTimeFdEnv << " には 3 以上の口の番号を渡す\n";
+        std::exit(kExitUsage);
+    }
+    return static_cast<int>(fd);
+}
+
+// 返事までのクロック数を時間の口に書く。書けなくても対局は続ける (時間が記録されないだけ)
+void ReportClocks(int fd, uint64_t clocks) {
+    if (fd < 0) return;
+    const std::string text = std::to_string(clocks) + "\n";
+    if (write(fd, text.data(), text.size()) != static_cast<ssize_t>(text.size())) {
+        std::cerr << "harness: 時間を書けない\n";
+    }
+}
+
 uint64_t ParseArgs(int argc, char** argv) {
     uint64_t max_clocks = kDefaultMaxClocks;
     for (int i = 1; i < argc; ++i) {
@@ -202,6 +232,7 @@ uint64_t ParseArgs(int argc, char** argv) {
 
 int main(int argc, char** argv) {
     const uint64_t max_clocks = ParseArgs(argc, argv);
+    const int time_fd = TimeFd();
     Bench bench;
     std::string input;
     while (std::getline(std::cin, input)) {
@@ -226,8 +257,10 @@ int main(int argc, char** argv) {
                 }
                 const std::string line = bench.Tick();
                 if (line.empty()) continue;
+                const bool is_reply = IsReply(line);
+                if (is_reply) ReportClocks(time_fd, waited);
                 Emit(line);
-                if (IsReply(line)) break;
+                if (is_reply) break;
             }
         } else {
             for (uint64_t i = 0; i < kSettleClocks; ++i) {

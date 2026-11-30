@@ -158,6 +158,28 @@ sys.exit(0 if half > 0 and all(a["moves"] == b["moves"] for a, b in zip(games[:h
 EOF
 }
 expect_true "darkriscv: 見本の 01-verilog-legal-min と 1 手残らず同じ手を打つ" same_moves
+# 棋譜には手ごとの時間 (マイクロ秒) が残る。Verilog の CPU の手は正の数、参考の相手の手は null (クロックを数えない)
+times_recorded() {
+    python3 - "build/$ME/match.json" <<'EOF'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as f:
+    data = json.load(f)
+hdl = {name for name, kind in data["players"].items() if kind == "hdl"}
+ok = data["version"] == 3 and len(data["games"]) > 0
+for game in data["games"]:
+    ok = ok and len(game["times_us"]) == game["plies"] > 0
+    for number, time in enumerate(game["times_us"]):
+        mover = game["black"] if number % 2 == 0 else game["white"]
+        ok = ok and (isinstance(time, int) and 0 < time < 60_000_000 if mover in hdl else time is None)
+sys.exit(0 if ok else 1)
+EOF
+}
+expect_true "match: 棋譜に手ごとの時間が残る" times_recorded
+cp "build/$ME/match.json" "$work/first-match.json"
+expect_success "match: もう 1 回打つ" scripts/match.sh -o ref/greedy -o ref/random dark 01-verilog-legal-min
+expect_true "match: 時間も毎回同じになる" cmp -s "$work/first-match.json" "build/$ME/match.json"
 # fw/main.c から rom.v を作り直せるか。道具があるときだけ確かめる。
 # 作った rom.v が置いてあるものと同じかは見ない (gcc の版や作り方が違うと、同じ C からでも中身が変わる)
 if command -v riscv64-unknown-elf-gcc >/dev/null 2>&1; then
@@ -241,8 +263,12 @@ module reversi_top (
 endmodule
 `default_nettype wire
 EOF
-expect_failure "match: 答えない CPU は違反で負ける" "違反で負けた局があります" scripts/match.sh -o ref/random v2
-expect_true "match: 時間切れと表に出る" grep -qF "時間切れ" "$work/out.log"
+# 制限時間 (1 手 1 分) まで待つと長いので、クロック数の上限を短くして試す
+expect_failure "match: 答えない CPU は違反で負ける" "違反で負けた局があります" \
+    env MAX_CLOCKS=300000 scripts/match.sh -o ref/random v2
+expect_true "match: 時間切れと表に出る" grep -qF "| 時間切れ" "$work/out.log"
+expect_failure "match: MAX_CLOCKS が数でなければ断る" "MAX_CLOCKS には正の整数" \
+    env MAX_CLOCKS=abc scripts/match.sh -o ref/random v2
 
 echo
 echo "通った: $passed、失敗: $failed"
