@@ -7,10 +7,12 @@ import type { GameSnapshot, HostInfo, Message, Settings } from "../shared/progre
 import { setUpControl, showControl } from "./control.ts";
 import { byId } from "./dom.ts";
 import { setUpSound, soundChanges } from "./sound.ts";
-import { render, tickClocks } from "./view.ts";
+import { hasSecondsCountdown, render, tickClocks } from "./view.ts";
 
 const RETRY_MS = 5000;
-const TICK_MS = 30000; // 「あと N 分」を、手が進まなくても書き直す間隔
+// 推定終了時刻の「あと N 分」を、手が進まなくても書き直す間隔。残りが 1 分を切った局があれば、秒で数えるので 1 秒ごと
+const TICK_MS = 30000;
+const SECOND_TICK_MS = 1000;
 // サーバーが埋めるページの版の形。開発中 (npm run dev) は埋まらないので、読み直しの見比べはしない
 const PAGE_HASH_PATTERN = /^[0-9a-f]{12}$/;
 
@@ -69,6 +71,13 @@ function connect(): void {
 byId<HTMLElement>("live-version").textContent = `ver${APP_VERSION}`;
 setUpSound(byId<HTMLButtonElement>("live-sound"));
 setUpControl();
-setInterval(draw, TICK_MS);
+let lastTick = 0;
+setInterval(() => {
+  const now = Date.now();
+  if (now - lastTick >= TICK_MS || hasSecondsCountdown(games)) {
+    lastTick = now;
+    draw();
+  }
+}, SECOND_TICK_MS);
 requestAnimationFrame(tickClocks);
 connect();

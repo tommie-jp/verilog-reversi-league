@@ -136,6 +136,15 @@ class ProgressTest(unittest.TestCase):
         self.assertIn("対戦時間 2 分 13 秒", text)
         self.assertIn("全局の対戦時間: 2 分 13 秒", text)
 
+    def test_end_is_shown_in_seconds_when_less_than_a_minute_is_left(self) -> None:
+        from league.progress import end_label
+
+        self.assertIn("(あと 3 分)", end_label(1000.0 + 180, now=1000.0))
+        self.assertIn("(あと 42 秒)", end_label(1000.0 + 42, now=1000.0))
+        self.assertIn("(あと 0 秒)", end_label(990.0, now=1000.0))
+        # 秒は切り捨てる (59.6 秒は「あと 59 秒」。「あと 60 秒」とは出さない)
+        self.assertIn("(あと 59 秒)", end_label(1059.6, now=1000.0))
+
     def test_play_pairs_writes_every_move_and_the_end_of_every_game(self) -> None:
         greedy, random = cpu("alice/greedy", "greedy"), cpu("alice/random", "random")
         pairs = round_robin_pairs([greedy, random], [])

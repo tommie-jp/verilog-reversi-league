@@ -42,11 +42,22 @@ function stateLabel(game: GameSnapshot): string {
   return game.reason === "normal" ? `終わり (${winner})` : `終わり (${winner}・${game.reason})`;
 }
 
+// 残りがこれより短くなったら、「あと N 秒」と秒で出す
+export const SECONDS_DISPLAY_LIMIT = 60;
+
+/** 推定終了時刻を「20:29 (あと 3 分)」の形にする。残りが 1 分を切ったら「あと 42 秒」と秒で出す。 */
 function endLabel(end: number | null): string {
   if (end === null) return NO_VALUE;
-  const minutes = Math.max(0, Math.round((end * 1000 - Date.now()) / 60000));
+  const left = Math.max(0, end - Date.now() / 1000);
   const time = new Date(end * 1000).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" });
-  return `${time} (あと ${minutes} 分)`;
+  if (left < SECONDS_DISPLAY_LIMIT) return `${time} (あと ${Math.floor(left)} 秒)`;
+  return `${time} (あと ${Math.round(left / 60)} 分)`;
+}
+
+/** 残りが 1 分を切った推定終了時刻があるか (あれば、1 秒ごとに書き直す)。 */
+export function hasSecondsCountdown(games: readonly GameSnapshot[]): boolean {
+  const now = Date.now() / 1000;
+  return games.some((game) => game.state === "playing" && game.estimatedEnd !== null && game.estimatedEnd - now < SECONDS_DISPLAY_LIMIT);
 }
 
 /** 対戦時間を「2 分 13 秒」の形にする。 */
