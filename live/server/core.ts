@@ -1,56 +1,29 @@
-// 進み具合のページのサーバー (league/live_server.mts) が使う、決まりの部分。
+// 進み具合のページのサーバー (server/main.ts) が使う、決まりの部分。
 // 進み具合のファイル (league.run --progress が書く JSON Lines) の行から局ごとの様子を作る所と、
 // WebSocket (RFC 6455) でブラウザへ文字を押し出すのに要る所 (握手の返事と、文字のフレーム) だけを持つ。
 // Node の標準のモジュールだけで動く。TypeScript のまま Node で実行する (型を消すだけなので、消せる書き方だけを使う)。
-// tests/js/ で試験する。
+// test/ で試験する。
 import crypto from "node:crypto";
+import {
+  MAX_THINK_SECONDS,
+  STATE_FINISHED,
+  STATE_PLAYING,
+  STATE_WAITING,
+  type Color,
+  type Game,
+  type GameSnapshot,
+  type Progress,
+  type Settings,
+  type Think,
+} from "../shared/progress.ts";
 
-export const STATE_WAITING = "waiting";
-export const STATE_PLAYING = "playing";
-export const STATE_FINISHED = "finished";
+export { MAX_THINK_SECONDS, STATE_FINISHED, STATE_PLAYING, STATE_WAITING };
+export type { Color, Game, GameSnapshot, Progress, Settings, Think };
+
 const SQUARES = 64;
-
-export type GameState = typeof STATE_WAITING | typeof STATE_PLAYING | typeof STATE_FINISHED;
-type Color = "black" | "white";
 
 /** 進み具合のファイルの 1 行。信用しない入力なので、項目は使う所で確かめる。 */
 export type ProgressEvent = Record<string, unknown>;
-
-export interface Game {
-  readonly black: string;
-  readonly white: string;
-  readonly state: GameState;
-  readonly number: number; // 打ち終わった手の数 (パスも数える)
-  readonly moves: readonly string[];
-  readonly blackDiscs: number;
-  readonly whiteDiscs: number;
-  readonly depths: Readonly<Record<Color, number | null>>;
-  readonly winner: string;
-  readonly reason: string;
-  // 局の始まり・最初の手・直前の手を書いた時刻 (UNIX 時間の秒)
-  readonly startedAt: number | null;
-  readonly firstMoveAt: number | null;
-  readonly lastMoveAt: number | null;
-  // 手番の側と、その側が考え始めた時刻 (局の始まりか、直前の手の時刻)。終わった局は null
-  readonly toMove: Color | null;
-  readonly turnStartedAt: number | null;
-  // 考えた時間を数えた手の、実時間の合計とシミュレーションの時間の合計 (秒)。持ち時間の減り方を合わせるのに使う
-  readonly realSeconds: number;
-  readonly simSeconds: number;
-}
-
-export interface GameSnapshot extends Game {
-  readonly estimatedEnd: number | null;
-  // 実時間の 1 秒が、シミュレーションの何秒にあたるかの逆数 (実時間 / シミュレーションの時間)。分からなければ null
-  readonly realPerSim: number | null;
-}
-
-// ページから打ち直しを頼むときの、1 手の持ち時間の上限 (秒)。CPU のパラメータ THINK_CLOCKS は 32 ビットの
-// 符号付き整数なので、27 MHz で 79 秒 (21.33 億クロック) まで。80 秒だと 21.6 億で溢れる
-export const MAX_THINK_SECONDS = 79;
-
-/** 打ち直すときの 1 手の持ち時間。"ci" は CPU の設定のまま (CI と同じ)。 */
-export type Think = "ci" | number;
 
 /**
  * ページから届いた打ち直しの頼み ({"think": 60} か {"think": "ci"}) を確かめる。形が違えば null。
@@ -68,18 +41,6 @@ export function parseRestart(text: string): Think | null {
   if (think === "ci") return "ci";
   if (typeof think === "number" && Number.isInteger(think) && think >= 1 && think <= MAX_THINK_SECONDS) return think;
   return null;
-}
-
-/** 1 手の持ち時間。thinkSeconds が null なら CPU の設定のまま。古い行からは、どちらも null。 */
-export interface Settings {
-  readonly thinkSeconds: number | null;
-  readonly limitSeconds: number | null;
-}
-
-/** ブラウザへ送る中身。 */
-export interface Message {
-  readonly games: GameSnapshot[];
-  readonly settings: Settings;
 }
 
 // 実時間とシミュレーションの時間の比を出すのに要る、シミュレーションの時間の合計 (秒)。短いと比がぶれる
@@ -235,7 +196,7 @@ export function settingsOf(events: readonly ProgressEvent[]): Settings {
 }
 
 /** 行の並びから、ブラウザへ送る中身を作る。 */
-export function message(events: readonly ProgressEvent[]): Message {
+export function message(events: readonly ProgressEvent[]): Progress {
   return { games: snapshot(summarize(events)), settings: settingsOf(events) };
 }
 

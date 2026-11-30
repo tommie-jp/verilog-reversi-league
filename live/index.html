@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- ページの版。サーバーが配るときに埋める (開いたままのページが、サーバーが新しくなったかを知るのに使う) -->
+    <meta name="live-page-hash" content="__PAGE_HASH__" />
+    <title>対局の進み具合</title>
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+  <body>
+    <main class="wrap">
+      <h2>対局の進み具合 <span class="live-version" id="live-version"></span></h2>
+      <p class="meta" id="live-summary">つなぐところ</p>
+      <p class="note" id="live-status"></p>
+      <p><button type="button" class="live-sound" id="live-sound" aria-pressed="false">🔇 音を出す</button></p>
+      <form class="live-control" id="live-control" hidden>
+        <label>1 手の持ち時間 <input type="number" id="live-think" min="1" step="1" required /> 秒</label>
+        <label><input type="checkbox" id="live-think-ci" /> CPU の設定のまま (CI と同じ)</label>
+        <button type="submit" class="live-reset">リセットして打ち直す</button>
+        <span class="note" id="live-control-status" role="status"></span>
+      </form>
+      <div class="live-grid" id="live-grid-root"></div>
+    </main>
+    <dialog class="live-dialog" id="live-dialog">
+      <form method="dialog">
+        <h3>すべての局を打ち直しますか?</h3>
+        <p id="live-dialog-text"></p>
+        <p class="note">いま打っている局は止まり、結果は残らない。CPU を作り直すので、始まるまで数十秒かかる。</p>
+        <div class="live-dialog-buttons">
+          <button value="cancel" autofocus>やめる</button>
+          <button value="confirm" class="live-reset">打ち直す</button>
+        </div>
+      </form>
+    </dialog>
+  </body>
+</html>

@@ -16,6 +16,9 @@ Thumbs.db
 
 node_modules/
 
+# 進み具合のページ (live/) を Vite で作ったもの (npm run build:page)
+live/dist/
+
 # 削除予定ファイルの一時置き場
 _del/
 

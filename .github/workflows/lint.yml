@@ -51,17 +51,21 @@ jobs:
           scripts/versions.sh --check
       - name: Python の試験
         run: python3 -m unittest discover -s tests -t . -v
-      # 進み具合のページのサーバー (league/live_server.mts) は、TypeScript のまま Node で実行する。
+      # 進み具合のページ (live/) のサーバーは、TypeScript のまま Node で実行する。
       # それができる版 (22.18 以上) に揃える
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-      # 棋譜の再生 (league/replay.js) の盤の決まりと、進み具合のページのサーバー
-      - name: JavaScript・TypeScript の試験
-        run: node --test tests/js/*.test.js tests/js/*.test.mts
-      - name: TypeScript の型の検査
+      # 棋譜の再生 (league/replay.js) の盤の決まり
+      - name: JavaScript の試験
+        run: node --test tests/js/*.test.js
+      # 進み具合のページ (live/): 道具を入れ、型の検査・サーバーの試験・Vite でページを作れるか
+      - name: 進み具合のページ
+        working-directory: live
         run: |
           npm ci --no-fund --no-audit
-          npx tsc --noEmit
+          npm run typecheck
+          npm test
+          npm run build:page
       - name: スクリプトの試験
         run: tests/scripts-test.sh

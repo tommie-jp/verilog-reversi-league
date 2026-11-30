@@ -1,0 +1,23 @@
+{
+  "name": "verilog-reversi-league-live",
+  "version": "0.0.1",
+  "private": true,
+  "description": "手元の対局 (scripts/battle.sh) の進み具合のページ。Vite で作るページと、Node のサーバー",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "start": "node server/main.ts",
+    "build": "node scripts/version-up.ts && npm run typecheck && vite build",
+    "build:page": "vite build",
+    "typecheck": "tsc -p tsconfig.app.json && tsc -p tsconfig.server.json",
+    "test": "node --test test/*.test.ts"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "typescript": "7.0.2",
+    "vite": "8.3.8"
+  },
+  "engines": {
+    "node": ">=22.18"
+  }
+}
