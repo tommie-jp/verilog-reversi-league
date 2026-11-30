@@ -16,12 +16,12 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from league.referee import REASONS
+from league.referee import MAX_DEPTH, REASONS
 
-# version 1 は棋譜 (moves) なし、version 2 は手ごとの時間 (times_us) なし。
-# 読むことはできるが、新しく作るのは version 3
-RESULTS_VERSION = 3
-SUPPORTED_VERSIONS = (1, 2, 3)
+# version 1 は棋譜 (moves) なし、version 2 は手ごとの時間 (times_us) なし、version 3 は読みの深さ (depths) なし。
+# 読むことはできるが、新しく作るのは version 4
+RESULTS_VERSION = 4
+SUPPORTED_VERSIONS = (1, 2, 3, 4)
 MAX_GAMES = 2000
 MAX_DETAIL_CHARS = 200
 MAX_PLIES = 128
@@ -36,7 +36,8 @@ MOVE_PATTERN = re.compile(r"[a-h][1-8]|pass", re.ASCII)
 GAME_KEYS = frozenset({"black", "white", "winner", "reason", "detail", "black_discs", "white_discs", "plies"})
 GAME_KEYS_WITH_MOVES = GAME_KEYS | {"moves"}
 GAME_KEYS_WITH_TIMES = GAME_KEYS_WITH_MOVES | {"times_us"}
-GAME_KEYS_BY_VERSION = {1: GAME_KEYS, 2: GAME_KEYS_WITH_MOVES, 3: GAME_KEYS_WITH_TIMES}
+GAME_KEYS_WITH_DEPTHS = GAME_KEYS_WITH_TIMES | {"depths"}
+GAME_KEYS_BY_VERSION = {1: GAME_KEYS, 2: GAME_KEYS_WITH_MOVES, 3: GAME_KEYS_WITH_TIMES, 4: GAME_KEYS_WITH_DEPTHS}
 # 1 手の時間 (マイクロ秒) の上限。制限時間 (1 分) より大きくして、手元で制限を延ばした対局も読めるようにする
 MAX_TIME_US = 3_600_000_000
 KINDS = ("hdl", "reference")
@@ -88,6 +89,16 @@ def _check_times(game: dict[str, Any]) -> None:
     )
 
 
+def _check_depths(game: dict[str, Any]) -> None:
+    """手ごとの読みの深さ。知らせなかった手 (参考の相手・ST を送らない CPU) は None。"""
+    depths = game["depths"]
+    _require(isinstance(depths, list) and len(depths) == game["plies"], "depths が手数 (plies) と合わない")
+    _require(
+        all(depth is None or _is_int(depth, 1, MAX_DEPTH) for depth in depths),
+        "depths に深さの形でないものがある",
+    )
+
+
 def validate(data: Any) -> dict[str, Any]:
     """結果の JSON を確かめる。形か値が違えば ResultsError。"""
     _require(isinstance(data, dict), "一番外が object でない")
@@ -123,6 +134,8 @@ def validate(data: Any) -> dict[str, Any]:
             _check_moves(game)
         if "times_us" in game_keys:
             _check_times(game)
+        if "depths" in game_keys:
+            _check_depths(game)
     return data
 
 

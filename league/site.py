@@ -242,16 +242,34 @@ def side_times(times: list[int | None]) -> str:
     return f"合計 {format_time(sum(measured))}・最長 {format_time(max(measured))}"
 
 
+def side_depths(depths: list[int | None]) -> str:
+    """片方の手番の読みの深さのまとめ。知らせた手が無ければ NO_TIME。"""
+    known = [depth for depth in depths if depth is not None]
+    if not known:
+        return NO_TIME
+    return f"最深 {max(known)} 手・最浅 {min(known)} 手"
+
+
+def depth_span(depths: list[int | None] | None, ply: int) -> str:
+    if depths is None or depths[ply] is None:
+        return ""
+    return f'<span class="d">{depths[ply]} 手</span>'
+
+
 def kifu_cell(game: dict[str, Any]) -> str:
     """棋譜を開いて見る欄。
 
     再生の盤 (replay.js が data-moves から作る)、1 手ずつの並び (黒・白の印つき。押すとその局面に飛ぶ)、
     パスを除いた続け書きの文字列。時間のある回 (version 3) は、手ごとの時間と、黒・白の合計と最長も出す。
-    再生は手だけを使い、時間は使わない。
+    読みの深さのある回 (version 4) は、CPU が知らせた深さ (何手先まで読んだか) と、黒・白の最深と最浅も出す。
+    再生は手だけを使い、時間と深さは使わない。
     """
     times: list[int | None] | None = game.get("times_us")
+    depths: list[int | None] | None = game.get("depths")
+    has_depths = depths is not None and any(depth is not None for depth in depths)
     items = "".join(
         f'<li class="{"b" if i % 2 == 0 else "w"}" data-ply="{i + 1}"><i></i>{escape("パス" if move == "pass" else move)}'
+        + (depth_span(depths, i) if has_depths else "")
         + (f'<span class="t">{escape(format_time(times[i]))}</span>' if times is not None else "")
         + "</li>"
         for i, move in enumerate(game["moves"])
@@ -263,7 +281,13 @@ def kifu_cell(game: dict[str, Any]) -> str:
         if times is not None
         else ""
     )
-    list_class = ' class="has-times"' if times is not None else ""
+    if has_depths:
+        assert depths is not None
+        summary += (
+            f'<p class="kifu-times">読み: <span>黒 {escape(side_depths(depths[0::2]))}</span> / '
+            f'<span>白 {escape(side_depths(depths[1::2]))}</span></p>'
+        )
+    list_class = ' class="has-times has-depths"' if has_depths else ' class="has-times"' if times is not None else ""
     return (
         f'<details class="kifu"><summary>棋譜 ({len(game["moves"])} 手)</summary><div class="kifu-body">'
         f'<div class="replay" data-moves="{escape(" ".join(game["moves"]))}"></div>'
@@ -296,6 +320,8 @@ def games_section(results: Results, repo: str, title: str = "対局の一覧") -
     note = "棋譜は各局の下の「棋譜」を開くと見られる。手数にはパスを含み、続け書きの棋譜はパスを除いたもの。"
     if results["version"] >= 3:
         note += "手の横の数字は、考える時間 (Tang Nano 9K の 27 MHz のクロックで数えたもの。返事を UART で送る時間は入らない)。参考の相手は測らない (—)。"
+    if results["version"] >= 4:
+        note += "「N 手」は、CPU が知らせた読みの深さ (何手先まで読んだか。RUP の ST d=N の行)。知らせない CPU の手には出ない。"
     return "\n".join(
         [
             f"<h2>{escape(title)}</h2>",

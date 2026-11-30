@@ -167,7 +167,7 @@ import sys
 with open(sys.argv[1], encoding="utf-8") as f:
     data = json.load(f)
 hdl = {name for name, kind in data["players"].items() if kind == "hdl"}
-ok = data["version"] == 3 and len(data["games"]) > 0
+ok = data["version"] == 4 and len(data["games"]) > 0
 for game in data["games"]:
     ok = ok and len(game["times_us"]) == game["plies"] > 0
     for number, time in enumerate(game["times_us"]):

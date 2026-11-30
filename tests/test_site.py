@@ -179,6 +179,34 @@ class RenderTest(unittest.TestCase):
         page = self.timed_page()
         self.assertIn('<p class="kifu-times">時間: <span>黒 合計 2.02 ms・最長 1.50 ms</span> / <span>白 —</span></p>', page)
 
+    def depth_page(self) -> str:
+        """黒は深さを知らせる CPU、白は知らせない参考の相手、の 1 局だけの回 (version 4)。"""
+        from tests.helpers import first_legal_game
+
+        results = copy.deepcopy(RESULTS)
+        results["version"] = 4
+        played = first_legal_game("alice/a", "ref/random", stop_after=4, reason="timeout")
+        played["times_us"] = [516, None, 1500, None]
+        played["depths"] = [10, None, 4, None]
+        results["games"] = [played]
+        return render_history(add_round(empty_history(), make_round(SHA, DATE, results)), REPO)
+
+    def test_each_move_shows_its_depth(self) -> None:
+        page = self.depth_page()
+        self.assertIn('<span class="d">10 手</span><span class="t">516 µs</span>', page)
+        self.assertIn('<span class="d">4 手</span><span class="t">1.50 ms</span>', page)
+        self.assertIn('<ol class="has-times has-depths">', page)
+        self.assertIn("CPU が知らせた読みの深さ", page)
+
+    def test_record_shows_deepest_and_shallowest_depth_of_each_side(self) -> None:
+        page = self.depth_page()
+        self.assertIn('<p class="kifu-times">読み: <span>黒 最深 10 手・最浅 4 手</span> / <span>白 —</span></p>', page)
+
+    def test_record_without_any_depth_shows_no_depths(self) -> None:
+        page = self.timed_page()
+        self.assertNotIn('class="d"', page)
+        self.assertNotIn("読み:", page)
+
     def test_version_2_record_shows_no_times(self) -> None:
         from tests.helpers import first_legal_game
 

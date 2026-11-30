@@ -69,6 +69,14 @@ def v3() -> dict:
     return data
 
 
+def v4() -> dict:
+    """version 4 の結果。手ごとの読みの深さ (知らせない手は null) が付く。"""
+    data = v3()
+    data["version"] = 4
+    data["games"][0]["depths"] = [10, None]
+    return data
+
+
 class ResultsTest(unittest.TestCase):
     def test_good_results_pass(self) -> None:
         self.assertEqual(validate(copy.deepcopy(GOOD)), GOOD)
@@ -102,7 +110,7 @@ class ResultsTest(unittest.TestCase):
             "文字列でない手": lambda d: d["games"][0]["moves"].__setitem__(0, 5),
             "version 1 に棋譜": lambda d: d.update(version=1),
             "version 3 なのに時間が無い": lambda d: d.update(version=3),
-            "知らない version": lambda d: d.update(version=4),
+            "知らない version": lambda d: d.update(version=5),
         }
         for name, change in cases.items():
             data = copy.deepcopy(V2)
@@ -130,6 +138,30 @@ class ResultsTest(unittest.TestCase):
         }
         for name, change in cases.items():
             data = v3()
+            change(data["games"][0])
+            with self.subTest(name=name), self.assertRaises(ResultsError):
+                validate(data)
+
+    def test_version_4_results_with_depths_pass(self) -> None:
+        validate(v4())
+
+    def test_version_3_results_with_depths_are_rejected(self) -> None:
+        data = v4()
+        data["version"] = 3
+        with self.assertRaises(ResultsError):
+            validate(data)
+
+    def test_bad_depths_are_rejected(self) -> None:
+        cases = {
+            "深さが無い": lambda g: g.pop("depths"),
+            "手数と合わない": lambda g: g["depths"].append(1),
+            "0 手": lambda g: g["depths"].__setitem__(0, 0),
+            "深すぎる": lambda g: g["depths"].__setitem__(0, 65),
+            "文字列の深さ": lambda g: g["depths"].__setitem__(0, "10"),
+            "真偽値の深さ": lambda g: g["depths"].__setitem__(0, True),
+        }
+        for name, change in cases.items():
+            data = v4()
             change(data["games"][0])
             with self.subTest(name=name), self.assertRaises(ResultsError):
                 validate(data)

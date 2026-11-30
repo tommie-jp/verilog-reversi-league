@@ -79,6 +79,7 @@ def game_record(result: GameResult) -> dict[str, object]:
         "plies": len(result.moves),
         "moves": list(result.moves),
         "times_us": list(result.times_us),
+        "depths": list(result.depths),
     }
 
 
