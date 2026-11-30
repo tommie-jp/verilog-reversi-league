@@ -87,9 +87,14 @@ jobs:
       - name: Tang Nano 9K に載るか
         run: scripts/synth.sh
 
-      - name: 全員の対戦に出す CPU をプログラムにする
+      - name: 対戦に出す CPU をプログラムにする
         run: |
-          mapfile -t all < <(python3 -m league.entries all-active)
+          # opponents = "own" なら自分の CPU どうしだけで打つので、自分の CPU だけを作る
+          if [[ "$(python3 -m league.entries opponents "$ME")" == own ]]; then
+            mapfile -t all < <(python3 -m league.entries active "$ME" | sed "s|^|$ME/|")
+          else
+            mapfile -t all < <(python3 -m league.entries all-active)
+          fi
           for name in "${all[@]}"; do
             BUILD_ID="${name%%/*}" scripts/build.sh "${name#*/}"
           done
@@ -105,8 +110,13 @@ jobs:
           for cpu in "${cpus[@]}"; do
             challengers+=(--challenger "$ME/$cpu")
           done
+          if [[ "$(python3 -m league.entries opponents "$ME")" == own ]]; then
+            scope=--only-challengers
+          else
+            scope=--all-opponents
+          fi
           mkdir -p results
-          python3 -m league.run "${challengers[@]}" --all-opponents --jobs "$(nproc)" --output results/results.json
+          python3 -m league.run "${challengers[@]}" "$scope" --jobs "$(nproc)" --output results/results.json
           printf '%s\n' "$PR_NUMBER" > results/pr-number.txt
 
       - name: 結果の表

@@ -9,6 +9,7 @@ from league.entries import (
     EntryError,
     active_cpus,
     all_active_cpus,
+    battle_opponents,
     changed_entry,
     load_cpus,
 )
@@ -54,6 +55,36 @@ class EntriesTest(unittest.TestCase):
             self.make_cpu("alice", name)
         self.write_config("alice", self.config(**{name: True for name in names}))
         with self.assertRaisesRegex(EntryError, "個までにして"):
+            load_cpus("alice", self.root)
+
+    def test_battle_opponents_default_to_all(self) -> None:
+        self.make_cpu("alice", "a")
+        self.write_config("alice", self.config(a=True))
+        self.assertEqual(battle_opponents("alice", self.root), "all")
+
+    def test_battle_opponents_own(self) -> None:
+        for name in ("a", "b"):
+            self.make_cpu("alice", name)
+        self.write_config("alice", '[battle]\nopponents = "own"\n\n' + self.config(a=True, b=True))
+        self.assertEqual(battle_opponents("alice", self.root), "own")
+
+    def test_battle_opponents_own_needs_two_active_cpus(self) -> None:
+        for name in ("a", "b"):
+            self.make_cpu("alice", name)
+        self.write_config("alice", '[battle]\nopponents = "own"\n\n' + self.config(a=True, b=False))
+        with self.assertRaisesRegex(EntryError, "2 つ以上"):
+            load_cpus("alice", self.root)
+
+    def test_unknown_battle_opponents_is_rejected(self) -> None:
+        self.make_cpu("alice", "a")
+        self.write_config("alice", '[battle]\nopponents = "ref"\n\n' + self.config(a=True))
+        with self.assertRaisesRegex(EntryError, "opponents"):
+            load_cpus("alice", self.root)
+
+    def test_unknown_battle_key_is_rejected(self) -> None:
+        self.make_cpu("alice", "a")
+        self.write_config("alice", '[battle]\nrounds = 3\n\n' + self.config(a=True))
+        with self.assertRaisesRegex(EntryError, "rounds"):
             load_cpus("alice", self.root)
 
     def test_missing_cpu_directory_is_rejected(self) -> None:
