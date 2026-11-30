@@ -3,7 +3,7 @@
 import "../../league/site.css";
 import "./style.css";
 import { APP_VERSION } from "../shared/appVersion.ts";
-import type { GameSnapshot, Message, Settings } from "../shared/progress.ts";
+import type { GameSnapshot, HostInfo, Message, Settings } from "../shared/progress.ts";
 import { setUpControl, showControl } from "./control.ts";
 import { byId } from "./dom.ts";
 import { setUpSound, soundChanges } from "./sound.ts";
@@ -17,10 +17,24 @@ const PAGE_HASH_PATTERN = /^[0-9a-f]{12}$/;
 const grid = byId<HTMLElement>("live-grid-root");
 const summary = byId<HTMLElement>("live-summary");
 const status = byId<HTMLElement>("live-status");
+const hostLine = byId<HTMLElement>("live-host");
 const pageHash = document.querySelector<HTMLMetaElement>('meta[name="live-page-hash"]')?.content ?? "";
 
 let games: GameSnapshot[] = [];
 let settings: Settings = { thinkSeconds: null, limitSeconds: null };
+
+/** 対局を動かしている PC の情報を、1 行にする。 */
+function hostText(host: HostInfo): string {
+  const gib = host.memoryBytes / 2 ** 30;
+  const parts = [
+    `PC: ${host.name}`,
+    `CPU: ${host.cpu} × ${host.cores}`,
+    ...(host.bogomips !== null ? [`BogoMIPS ${host.bogomips.toFixed(0)}`] : []),
+    `メモリ ${gib >= 10 ? gib.toFixed(0) : gib.toFixed(1)} GiB`,
+    host.os,
+  ];
+  return parts.join(" · ");
+}
 
 function draw(): void {
   render(grid, summary, games, settings);
@@ -41,6 +55,7 @@ function connect(): void {
     }
     games = message.games;
     settings = message.settings;
+    if (message.host) hostLine.textContent = hostText(message.host);
     soundChanges(games);
     draw();
     showControl(message, settings);

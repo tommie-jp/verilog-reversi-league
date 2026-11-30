@@ -3,6 +3,8 @@
 `scripts/battle.sh` で手元で打っている対局を、ブラウザで見るページ。
 局ごとの盤・1 手の持ち時間の残り・優勢ゲージ・推定終了時刻が、手が進むたびに書き換わる。
 ページから持ち時間を選んで打ち直せ、ゲーム開始・黒の手・白の手・終了で音が鳴る。
+見出しは「Verilog Reversi League（ローカル実行）」で、その下に対局を動かしている PC の情報
+(PC 名・CPU・BogoMIPS・メモリ・OS) を出す。順位表のサイト (公式の結果) と取り違えないように、ローカル実行であることを目立たせる。
 
 ふだんは `scripts/battle.sh` が、ページを作ってサーバーを立てる。ここで直接さわるのは、ページを直すときだけ。
 
@@ -13,7 +15,7 @@
 | `index.html` | ページ。Vite の入口 |
 | `src/` | ブラウザの側 (TypeScript)。`main.ts` が WebSocket でつなぎ、`view.ts` が描き、`sound.ts` が鳴らし、`control.ts` が打ち直しを頼む |
 | `src/style.css` | このページの見た目。順位表のサイトの見た目 (`../league/site.css`) に足す |
-| `server/` | Node のサーバー (TypeScript のまま実行する)。`dist/` を配り、`/ws` (WebSocket) と `/api/restart` (打ち直し) を持つ |
+| `server/` | Node のサーバー (TypeScript のまま実行する)。`dist/` を配り、`/ws` (WebSocket) と `/api/restart` (打ち直し) を持つ。`host.ts` が PC の情報を集める |
 | `shared/` | サーバーとブラウザの両方が使う型 (`progress.ts`) と版 (`appVersion.ts`) |
 | `scripts/version-up.ts` | 版の最後の数字を 1 つ上げる |
 | `test/` | サーバーの試験 (`node --test`) |

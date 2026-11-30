@@ -10,6 +10,7 @@ import test from "node:test";
 import type { TestContext } from "node:test";
 import { APP_VERSION } from "../shared/appVersion.ts";
 import * as core from "../server/core.ts";
+import { hostInfo, parseBogomips } from "../server/host.ts";
 import { createServer } from "../server/main.ts";
 
 // 握手の返事 ({ head }) か、押し出された様子 ({ games })
@@ -240,6 +241,19 @@ test("ページをまだ作っていなければ 503 を返す", async (t: TestC
   assert.equal((await fetch(`http://127.0.0.1:${port}/`)).status, 503);
 });
 
+test("BogoMIPS を /proc/cpuinfo の中身から取り出す (x86 と Arm の書き方)", () => {
+  assert.equal(parseBogomips("processor\t: 0\nbogomips\t: 7372.79\nflags\t: fpu\n"), 7372.79);
+  assert.equal(parseBogomips("processor\t: 0\nBogoMIPS\t: 50.00\n"), 50);
+  assert.equal(parseBogomips("processor\t: 0\n"), null);
+});
+
+test("PC の情報を集め、WebSocket で送る中身にも入れる", () => {
+  const host = hostInfo();
+  assert.ok(host.name.length > 0);
+  assert.ok(host.cores > 0);
+  assert.ok(host.memoryBytes > 0);
+});
+
 test("ページの版は x.y.z の形", () => {
   assert.match(APP_VERSION, /^\d+\.\d+\.\d+$/);
 });
@@ -267,6 +281,7 @@ test("WebSocket で、いまの様子と、書き足された手が押し出さ�
   const head = messages[0].head ?? "";
   assert.match(head, /101 Switching Protocols/);
   assert.match(String((messages[1] as { pageHash?: string }).pageHash), /^[0-9a-f]{12}$/);
+  assert.ok((messages[1] as { host?: { cores: number } }).host?.cores);
   assert.match(head, /s3pPLMBiTxaQ9kYGzzhZRbK\+xOo=/);
   const last = (messages[messages.length - 1].games ?? [])[0];
   assert.deepEqual(last.moves, ["f5"]);
