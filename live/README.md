@@ -1,0 +1,59 @@
+# live — 手元の対局の進み具合のページ
+
+`scripts/battle.sh` で手元で打っている対局を、ブラウザで見るページ。
+局ごとの盤・1 手の持ち時間の残り・優勢ゲージ・推定終了時刻が、手が進むたびに書き換わる。
+ページから持ち時間を選んで打ち直せ、ゲーム開始・黒の手・白の手・終了で音が鳴る。
+
+ふだんは `scripts/battle.sh` が、ページを作ってサーバーを立てる。ここで直接さわるのは、ページを直すときだけ。
+
+## 作り
+
+| 置き場所 | 中身 |
+| --- | --- |
+| `index.html` | ページ。Vite の入口 |
+| `src/` | ブラウザの側 (TypeScript)。`main.ts` が WebSocket でつなぎ、`view.ts` が描き、`sound.ts` が鳴らし、`control.ts` が打ち直しを頼む |
+| `src/style.css` | このページの見た目。順位表のサイトの見た目 (`../league/site.css`) に足す |
+| `server/` | Node のサーバー (TypeScript のまま実行する)。`dist/` を配り、`/ws` (WebSocket) と `/api/restart` (打ち直し) を持つ |
+| `shared/` | サーバーとブラウザの両方が使う型 (`progress.ts`) と版 (`appVersion.ts`) |
+| `scripts/version-up.ts` | 版の最後の数字を 1 つ上げる |
+| `test/` | サーバーの試験 (`node --test`) |
+
+盤の決まりは、順位表のサイトの棋譜の再生と同じ `../league/replay.js` を使う。
+
+## 使い方
+
+```bash
+cd live
+npm ci                  # 最初の 1 回。道具 (vite・typescript) を入れる
+npm run dev             # ページだけを Vite で動かす (http://localhost:5173/)。直すとすぐ反映される
+npm run build           # 版を 1 つ上げ、型を検査してから、dist/ にページを作る
+npm run build:page      # 版を上げずに dist/ にページを作る (scripts/battle.sh が使う)
+npm run typecheck       # 型の検査
+npm test                # サーバーの試験
+```
+
+`npm run dev` のページは、`/ws` と `/api` を、別に立てたサーバー (既定 `http://127.0.0.1:8765`) へ中継する。
+対局を `scripts/battle.sh` で動かしたまま `npm run dev` すると、本物の進み具合でページを直せる。
+サーバーの場所を変えるときは `LIVE_SERVER=http://127.0.0.1:9000 npm run dev`。
+
+サーバーだけを動かすとき (先に `npm run build:page` で `dist/` を作る):
+
+```bash
+node server/main.ts <進み具合のファイル> [ポート] [打ち直しの頼みのファイル]
+```
+
+## 版
+
+版は `shared/appVersion.ts` (0.0.1 から)。ページの見出しの横に `ver0.0.1` のように出る。
+ページを直して出すときは `npm run build` で作る。ビルドのたびに最後の数字が 1 つ上がる (`package.json` の `version` も)。
+
+サーバーは、配るページ (`dist/index.html`) の中身から作った印をページに埋め、WebSocket でも送る。
+サーバーが新しくなって印が変わると、開いたままのページが自分で読み直す。
+
+## 安全
+
+- サーバーは手元 (127.0.0.1) だけに開く
+- WebSocket と打ち直しは、このサーバーが出したページからだけ受け付ける (Origin を確かめる)
+- 打ち直しの頼みは、決まった形 (`{"think": 60}` か `{"think": "ci"}`) だけを受け付け、頼みのファイルに 1 行書くだけ。
+  対局を止めて打ち直すのは `scripts/battle.sh` がする
+- `dist/` の外のファイルと、ドットで始まるファイルは返さない

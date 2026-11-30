@@ -1,4 +1,4 @@
-// league/live_core.mts・live_server.mts (進み具合のページ) の試験。node --test で動かす。
+// 進み具合のページのサーバー (server/) の試験。npm test (node --test) で動かす。
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import http from "node:http";
@@ -8,8 +8,9 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import type { TestContext } from "node:test";
-import * as core from "../../league/live_core.mts";
-import { createServer } from "../../league/live_server.mts";
+import { APP_VERSION } from "../shared/appVersion.ts";
+import * as core from "../server/core.ts";
+import { createServer } from "../server/main.ts";
 
 // 握手の返事 ({ head }) か、押し出された様子 ({ games })
 interface Message {
@@ -136,14 +137,26 @@ test("打ち直しの頼みは、1〜79 秒の整数か ci だけを受け付け
 
 // ---- サーバー ----
 
+// 試験で配るページ (Vite の出力の形を真似る)
+const TEST_INDEX = '<!doctype html><meta name="live-page-hash" content="__PAGE_HASH__"><script src="/assets/app.js"></script>';
+
 function startServer(
   t: TestContext,
   withControl = false,
+  withPage = true,
 ): Promise<{ progress: string; control: string; port: number }> {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "live-test-"));
   const progress = path.join(directory, "progress.jsonl");
   const control = path.join(directory, "restart-request");
-  const { server, stop } = createServer(progress, withControl ? control : null);
+  const distDir = path.join(directory, "dist");
+  if (withPage) {
+    fs.mkdirSync(path.join(distDir, "assets"), { recursive: true });
+    fs.writeFileSync(path.join(distDir, "index.html"), TEST_INDEX);
+    fs.writeFileSync(path.join(distDir, "assets", "app.js"), "console.log(1);");
+    fs.writeFileSync(path.join(distDir, ".secret"), "見せない");
+    fs.writeFileSync(path.join(directory, "outside.txt"), "dist の外");
+  }
+  const { server, stop } = createServer(progress, { controlPath: withControl ? control : null, distDir });
   t.after(() => {
     stop();
     fs.rmSync(directory, { recursive: true, force: true });
@@ -187,21 +200,32 @@ function openSocket(port: number, origin: string, onMessage: (message: Message) 
   return socket;
 }
 
-test("ページと部品を返し、決まった道のほかは 404", async (t: TestContext) => {
+test("dist/ のページと部品を返し、ページには版を埋める", async (t: TestContext) => {
   const { port } = await startServer(t);
   const page = await fetch(`http://127.0.0.1:${port}/`);
   assert.equal(page.status, 200);
   const html = await page.text();
-  assert.match(html, /live_page\.js/);
-  // ページには、サーバーの版を埋める (サーバーが新しくなったら、開いたままのページが読み直すのに使う)
-  assert.match(html, /<meta name="live-version" content="[0-9a-f]{12}">/);
-  // 見出しの横に、人が見る版 (league/live_version.txt) を出す
-  const shown = fs.readFileSync(new URL("../../league/live_version.txt", import.meta.url), "utf8").trim();
-  assert.match(shown, /^\d+\.\d+\.\d+$/);
-  assert.ok(html.includes(`ver${shown}`));
-  assert.equal((await fetch(`http://127.0.0.1:${port}/replay.js`)).status, 200);
-  assert.equal((await fetch(`http://127.0.0.1:${port}/progress.jsonl`)).status, 404);
-  assert.equal((await fetch(`http://127.0.0.1:${port}/..%2Fsite.py`)).status, 404);
+  // サーバーが新しくなったら、開いたままのページが読み直すのに使う
+  assert.match(html, /<meta name="live-page-hash" content="[0-9a-f]{12}">/);
+  const asset = await fetch(`http://127.0.0.1:${port}/assets/app.js`);
+  assert.equal(asset.status, 200);
+  assert.match(asset.headers.get("content-type") ?? "", /javascript/);
+});
+
+test("dist/ の外・ドットで始まるファイル・無いファイルは返さない", async (t: TestContext) => {
+  const { port } = await startServer(t);
+  for (const bad of ["/progress.jsonl", "/..%2Foutside.txt", "/assets/..%2F..%2Foutside.txt", "/.secret", "/%E0%A4%A"]) {
+    assert.equal((await fetch(`http://127.0.0.1:${port}${bad}`)).status, 404, bad);
+  }
+});
+
+test("ページをまだ作っていなければ 503 を返す", async (t: TestContext) => {
+  const { port } = await startServer(t, false, false);
+  assert.equal((await fetch(`http://127.0.0.1:${port}/`)).status, 503);
+});
+
+test("ページの版は x.y.z の形", () => {
+  assert.match(APP_VERSION, /^\d+\.\d+\.\d+$/);
 });
 
 test("WebSocket で、いまの様子と、書き足された手が押し出される", async (t: TestContext) => {
@@ -226,7 +250,7 @@ test("WebSocket で、いまの様子と、書き足された手が押し出さ�
   });
   const head = messages[0].head ?? "";
   assert.match(head, /101 Switching Protocols/);
-  assert.match(String((messages[1] as { version?: string }).version), /^[0-9a-f]{12}$/);
+  assert.match(String((messages[1] as { pageHash?: string }).pageHash), /^[0-9a-f]{12}$/);
   assert.match(head, /s3pPLMBiTxaQ9kYGzzhZRbK\+xOo=/);
   const last = (messages[messages.length - 1].games ?? [])[0];
   assert.deepEqual(last.moves, ["f5"]);

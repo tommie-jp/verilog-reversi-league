@@ -10,8 +10,9 @@
 #   - 持ち時間が 60 秒以上なら、時間切れの線 (CI では 1 手 1 分) を「持ち時間 + 30 秒」に広げる
 #   - 打っている最中は、1 分ごとに進み具合の表と、推定終了時刻を表示する
 #   - 進み具合のページを http://localhost:8765/ に出す (局ごとの盤・持ち時間・優勢ゲージ・推定終了時刻)。
-#     手が進むたびに、サーバー (league/live_server.mts) が WebSocket でブラウザへ押し出して書き換わる。
-#     TypeScript をそのまま実行できる Node (22.18 以上) が要る。無ければ、ページは出さずに対局だけする
+#     手が進むたびに、サーバー (live/server/main.ts) が WebSocket でブラウザへ押し出して書き換わる。
+#     ページは live/ の Vite で作る (最初の 1 回は npm ci で道具を入れる)。TypeScript をそのまま実行できる
+#     Node (22.18 以上) と npm が要る。無ければ、ページは出さずに対局だけする
 #   - ページで 1 手の持ち時間を選んで「リセットして打ち直す」を押すと (確認のモーダルが出る)、
 #     打っている局を止め、その持ち時間で CPU を作り直して、すべての局を最初から打ち直す。
 #     対局が終わっても、ページから打ち直せるように待つ (やめるときは Ctrl-C)。-q なら終わったらやめる
@@ -108,14 +109,28 @@ if [[ -z "${IN_CI_ENV:-}" ]]; then
         return 1
     }
 
+    # 進み具合のページ (live/) を Vite で作る。道具 (node_modules) が無いか古ければ、先に npm ci で入れる。
+    # 版を上げない build:page を使う (版は、ページを直した人が npm run build で上げる)
+    prepare_live_page() {
+        command -v node >/dev/null 2>&1 && command -v npm >/dev/null 2>&1 || return 1
+        node -e 'process.exit(process.features.typescript ? 0 : 1)' 2>/dev/null || return 1
+        if [[ ! -f live/node_modules/.package-lock.json || live/package-lock.json -nt live/node_modules/.package-lock.json ]]; then
+            echo "== 進み具合のページの道具を入れる (live/ で npm ci)"
+            npm ci --prefix live --no-fund --no-audit --loglevel=error >/dev/null || return 1
+        fi
+        echo "== 進み具合のページを作る (live/ で npm run build:page)"
+        npm --prefix live run --silent build:page >/dev/null || return 1
+    }
+
     keep_waiting=0
-    if command -v node >/dev/null 2>&1 && node -e 'process.exit(process.features.typescript ? 0 : 1)' 2>/dev/null; then
-        node league/live_server.mts "$out_dir/progress.jsonl" "$port" "$control" &
+    if prepare_live_page; then
+        node live/server/main.ts "$out_dir/progress.jsonl" "$port" "$control" &
         server_pid=$!
         echo "== 進み具合のページ (盤・持ち時間・優勢ゲージ・推定終了時刻・打ち直し): http://localhost:$port/"
         ((quit_when_done)) || keep_waiting=1
     else
-        echo "TypeScript を実行できる Node (22.18 以上) が無いので、進み具合のページは出しません" >&2
+        echo "進み具合のページを作れないので、ページは出さずに対局だけします" >&2
+        echo "(TypeScript をそのまま実行できる Node 22.18 以上と npm が要る。live/ で npm ci と npm run build:page を試す)" >&2
     fi
 
     while true; do

@@ -1,0 +1,59 @@
+// 進み具合のページの、ブラウザの側。サーバー (server/main.ts) が WebSocket で押し出す局ごとの様子を、
+// 届くたびに描き直す。ブラウザの側から読み直しには行かない。
+import "../../league/site.css";
+import "./style.css";
+import { APP_VERSION } from "../shared/appVersion.ts";
+import type { GameSnapshot, Message, Settings } from "../shared/progress.ts";
+import { setUpControl, showControl } from "./control.ts";
+import { byId } from "./dom.ts";
+import { setUpSound, soundChanges } from "./sound.ts";
+import { render, tickClocks } from "./view.ts";
+
+const RETRY_MS = 5000;
+const TICK_MS = 30000; // 「あと N 分」を、手が進まなくても書き直す間隔
+// サーバーが埋めるページの版の形。開発中 (npm run dev) は埋まらないので、読み直しの見比べはしない
+const PAGE_HASH_PATTERN = /^[0-9a-f]{12}$/;
+
+const grid = byId<HTMLElement>("live-grid-root");
+const summary = byId<HTMLElement>("live-summary");
+const status = byId<HTMLElement>("live-status");
+const pageHash = document.querySelector<HTMLMetaElement>('meta[name="live-page-hash"]')?.content ?? "";
+
+let games: GameSnapshot[] = [];
+let settings: Settings = { thinkSeconds: null, limitSeconds: null };
+
+function draw(): void {
+  render(grid, summary, games, settings);
+}
+
+function connect(): void {
+  const scheme = location.protocol === "https:" ? "wss" : "ws";
+  const socket = new WebSocket(`${scheme}://${location.host}/ws`);
+  socket.onopen = () => {
+    status.textContent = "つながっている。手が進むたびに書き換わる";
+  };
+  socket.onmessage = (event: MessageEvent<string>) => {
+    const message = JSON.parse(event.data) as Message;
+    // サーバーが新しくなっていたら (版が違えば)、ページを読み直して新しい HTML と JavaScript にする
+    if (PAGE_HASH_PATTERN.test(pageHash) && message.pageHash && message.pageHash !== pageHash) {
+      location.reload();
+      return;
+    }
+    games = message.games;
+    settings = message.settings;
+    soundChanges(games);
+    draw();
+    showControl(message, settings);
+  };
+  socket.onclose = () => {
+    status.textContent = "つながっていない (対局が終わったか、scripts/battle.sh が止まった)。5 秒ごとにつなぎ直す";
+    setTimeout(connect, RETRY_MS);
+  };
+}
+
+byId<HTMLElement>("live-version").textContent = `ver${APP_VERSION}`;
+setUpSound(byId<HTMLButtonElement>("live-sound"));
+setUpControl();
+setInterval(draw, TICK_MS);
+requestAnimationFrame(tickClocks);
+connect();
