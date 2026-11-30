@@ -3,6 +3,9 @@
 //
 // マスの番号は row * 8 + col (a1 = 0, h1 = 7, a8 = 56, h8 = 63)。
 //
+// 盤は、周りを壁で囲んだ 10 x 10 の配列で持つ。隣のマスは配列の添え字に決まった数を足せば
+// 求まり、盤の外に出たかは壁に当たったかで分かる (座標の計算と、範囲の判定が要らない)。
+//
 // RUP の行のうち、次に答える (examples/01-verilog-legal-min と同じ)。
 //   SB・SW         対局の始まり (SB なら最初の手を打つ)
 //   MOxy・PA       相手の手・パス。自分の手を打つ (打てなければ PA)。対局中でなければ何もしない
@@ -21,18 +24,20 @@
 #define UART_TX_BUSY 2u
 
 #define BOARD_SIZE 8
-#define SQUARES 64
 #define DIRECTIONS 8
+#define STRIDE (BOARD_SIZE + 2)     // 壁を入れた盤の 1 行のマスの数
+#define CELLS (STRIDE * STRIDE)
+#define FIRST_CELL (STRIDE + 1)     // a1 の添え字
 #define HEAD_LEN 4      // 行の頭から覚えておく文字数
 #define MAX_LINE_LEN 127
 #define BAD_LINE (-1)   // 改行が CR+LF でない行
 
-enum { EMPTY = 0, MINE = 1, THEIRS = 2 };
+enum { EMPTY = 0, MINE = 1, THEIRS = 2, WALL = 3 };
 
-static const int8_t DIR_DX[DIRECTIONS] = {1, -1, 0, 0, 1, -1, 1, -1};
-static const int8_t DIR_DY[DIRECTIONS] = {0, 0, 1, -1, 1, 1, -1, -1};
+// 8 方向の、隣のマスまでの添え字の差
+static const int8_t DIR_STEP[DIRECTIONS] = {1, -1, STRIDE, -STRIDE, STRIDE + 1, STRIDE - 1, -STRIDE + 1, -STRIDE - 1};
 
-static uint8_t board[SQUARES];
+static uint8_t board[CELLS];
 static int playing;     // 対局中 (SB・SW から EB・EW・ED まで)
 
 static int uart_getc(void) {
@@ -83,76 +88,84 @@ static int read_line(char head[HEAD_LEN]) {
     }
 }
 
+// マス (col, row) の、board の添え字。掛け算の命令が無いので、10 倍はシフトと足し算でする
+static int cell_of(int col, int row) {
+    return FIRST_CELL + (row << 3) + (row << 1) + col;
+}
+
 static void reset_board(int i_am_black) {
-    for (int i = 0; i < SQUARES; i++) {
-        board[i] = EMPTY;
+    for (int i = 0; i < CELLS; i++) {
+        board[i] = WALL;
+    }
+    for (int row = 0; row < BOARD_SIZE; row++) {
+        for (int col = 0; col < BOARD_SIZE; col++) {
+            board[cell_of(col, row)] = EMPTY;
+        }
     }
     // 初期局面: d4・e5 が白、e4・d5 が黒
     uint8_t black = i_am_black ? MINE : THEIRS;
     uint8_t white = i_am_black ? THEIRS : MINE;
-    board[27] = white;
-    board[36] = white;
-    board[28] = black;
-    board[35] = black;
+    board[cell_of(3, 3)] = white;
+    board[cell_of(4, 4)] = white;
+    board[cell_of(4, 3)] = black;
+    board[cell_of(3, 4)] = black;
 }
 
-// index に mover が打ったとき、dir の方向で返る石の数。返らなければ 0
-static int run_length(int index, int dir, uint8_t mover) {
-    uint8_t other = (uint8_t)(MINE + THEIRS - mover);
-    int x = (index & 7) + DIR_DX[dir];
-    int y = (index >> 3) + DIR_DY[dir];
-    int count = 0;
-    while (x >= 0 && x < BOARD_SIZE && y >= 0 && y < BOARD_SIZE) {
-        uint8_t stone = board[(y << 3) | x];
-        if (stone == mover) {
-            return count;
-        }
-        if (stone != other) {
-            return 0;
-        }
-        count++;
-        x += DIR_DX[dir];
-        y += DIR_DY[dir];
+// square に mover が打ったとき、step の方向で返る石の数。返らなければ 0。
+// ほとんどの呼び出しは、隣が相手の石でなく、最初の判定で終わる
+static int run_length(const uint8_t *square, int step, uint8_t mover, uint8_t other) {
+    const uint8_t *p = square + step;
+    if (*p != other) {
+        return 0;
     }
-    return 0;
+    int count = 0;
+    do {
+        count++;
+        p += step;
+    } while (*p == other);
+    return *p == mover ? count : 0;
 }
 
-static int is_legal(int index, uint8_t mover) {
-    if (board[index] != EMPTY) {
+static int is_legal(const uint8_t *square, uint8_t mover, uint8_t other) {
+    if (*square != EMPTY) {
         return 0;
     }
     for (int dir = 0; dir < DIRECTIONS; dir++) {
-        if (run_length(index, dir, mover) > 0) {
+        if (run_length(square, DIR_STEP[dir], mover, other) > 0) {
             return 1;
         }
     }
     return 0;
 }
 
-// index に mover の石を置き、挟んだ石を返す
-static void play(int index, uint8_t mover) {
+// square に mover の石を置き、挟んだ石を返す
+static void play(uint8_t *square, uint8_t mover) {
+    uint8_t other = (uint8_t)(MINE + THEIRS - mover);
     for (int dir = 0; dir < DIRECTIONS; dir++) {
-        int count = run_length(index, dir, mover);
-        int x = index & 7;
-        int y = index >> 3;
-        for (int i = 0; i < count; i++) {
-            x += DIR_DX[dir];
-            y += DIR_DY[dir];
-            board[(y << 3) | x] = mover;
+        int step = DIR_STEP[dir];
+        uint8_t *p = square;
+        for (int count = run_length(square, step, mover, other); count > 0; count--) {
+            p += step;
+            *p = mover;
         }
     }
-    board[index] = mover;
+    *square = mover;
 }
 
-// 自分の手を決めて打ち、MOxy か PA を送る
+// 自分の手を決めて打ち、MOxy か PA を送る。マスの番号の小さい順 (a1, b1, ..., h8) に調べる
 static void think_and_reply(void) {
-    for (int index = 0; index < SQUARES; index++) {
-        if (is_legal(index, MINE)) {
-            play(index, MINE);
-            char line[5] = {'M', 'O', (char)('a' + (index & 7)), (char)('1' + (index >> 3)), 0};
-            send_line(line);
-            return;
+    uint8_t *square = &board[FIRST_CELL];
+    for (int row = 0; row < BOARD_SIZE; row++) {
+        for (int col = 0; col < BOARD_SIZE; col++) {
+            if (is_legal(square, MINE, THEIRS)) {
+                play(square, MINE);
+                char line[5] = {'M', 'O', (char)('a' + col), (char)('1' + row), 0};
+                send_line(line);
+                return;
+            }
+            square++;
         }
+        square += STRIDE - BOARD_SIZE;  // 行の終わりの壁と、次の行の頭の壁を飛ばす
     }
     send_line("PA");
 }
@@ -179,7 +192,7 @@ static void handle_line(const char *head, int len) {
     } else if ((is_mo || is_pa) && !playing) {
         // 対局中でないときの MO・PA は黙って捨てる
     } else if (is_mo) {
-        play(((head[3] - '1') << 3) | (head[2] - 'a'), THEIRS);
+        play(&board[cell_of(head[2] - 'a', head[3] - '1')], THEIRS);
         think_and_reply();
     } else if (is_pa) {
         think_and_reply();
