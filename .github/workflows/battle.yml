@@ -106,7 +106,7 @@ jobs:
             challengers+=(--challenger "$ME/$cpu")
           done
           mkdir -p results
-          python3 -m league.run "${challengers[@]}" --all-opponents --output results/results.json
+          python3 -m league.run "${challengers[@]}" --all-opponents --jobs "$(nproc)" --output results/results.json
           printf '%s\n' "$PR_NUMBER" > results/pr-number.txt
 
       - name: 結果の表

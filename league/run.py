@@ -2,15 +2,17 @@
 
 参加者の CPU は、scripts/build.sh で作った Verilator のプログラム
 (<build>/<ID>/<CPU 名>/Vreversi_top) を使う。参考の相手は Python のプログラム。
-同じ参加者の CPU どうしは打たせない。
+同じ参加者の CPU どうしも打たせる (作り方を変えた CPU どうしの強さを比べられるように)。
 
 使い方:
     python3 -m league.run --challenger alice/01-verilog-legal-min [--challenger alice/v2] \\
         [--opponent bob/fast ...] [--opponent ref/random ...] [--all-opponents] \\
-        [--build build] [--max-clocks N] [--output results.json]
-    python3 -m league.run --round-robin [--build build] [--max-clocks N] [--output results.json]
---opponent を省くと、参考の相手の全員と打つ。--all-opponents なら、ほかの参加者の対戦に出す CPU とも打つ。
+        [--build build] [--max-clocks N] [--jobs N] [--output results.json]
+    python3 -m league.run --round-robin [--build build] [--max-clocks N] [--jobs N] [--output results.json]
+--opponent を省くと、参考の相手の全員と打つ。--all-opponents なら、main にいる全員の対戦に出す CPU とも打ち、
+挑戦する CPU どうしも打つ (同じ参加者の CPU どうしも打つ)。
 --round-robin は、main にいる全員の対戦に出す CPU どうしと、参考の相手とを、1 組 2 局ずつ打たせる (順位表用)。
+--jobs を付けると、その数の局を同時に打たせる。考える時間はクロック数で数えるので、同時に打っても結果は変わらない。
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -58,10 +61,6 @@ def contestant(name: str, build: Path, max_clocks: int) -> Contestant:
     return hdl_contestant(name, build, max_clocks)
 
 
-def owner(name: str) -> str:
-    return name.split("/", 1)[0]
-
-
 def printable(text: str) -> str:
     """CPU が送った行が入ることがあるので、表示できない文字を ? にする。"""
     return "".join(ch if ch.isprintable() else "?" for ch in text)
@@ -90,15 +89,24 @@ def both_colors(a: Contestant, b: Contestant) -> list[Pair]:
     return [(a, b), (b, a)]
 
 
-def challenge_pairs(challengers: list[Contestant], opponents: list[Contestant]) -> list[Pair]:
-    """挑戦する CPU と相手の全員。同じ参加者の CPU どうしは打たせない。"""
-    return [
+def challenge_pairs(
+    challengers: list[Contestant], opponents: list[Contestant], among_challengers: bool = False
+) -> list[Pair]:
+    """挑戦する CPU と相手の全員。among_challengers なら、挑戦する CPU どうしの各組も足す。"""
+    pairs = [
         pair
         for challenger in challengers
         for opponent in opponents
-        if owner(opponent.name) != owner(challenger.name)
         for pair in both_colors(challenger, opponent)
     ]
+    if among_challengers:
+        pairs += [
+            pair
+            for i, challenger in enumerate(challengers)
+            for other in challengers[i + 1 :]
+            for pair in both_colors(challenger, other)
+        ]
+    return pairs
 
 
 def round_robin_pairs(cpus: list[Contestant], references: list[Contestant]) -> list[Pair]:
@@ -106,37 +114,47 @@ def round_robin_pairs(cpus: list[Contestant], references: list[Contestant]) -> l
     pairs: list[Pair] = []
     for i, cpu in enumerate(cpus):
         for other in cpus[i + 1 :]:
-            if owner(other.name) != owner(cpu.name):
-                pairs += both_colors(cpu, other)
+            pairs += both_colors(cpu, other)
         for reference in references:
             pairs += both_colors(cpu, reference)
     return pairs
 
 
-def play_pairs(pairs: list[Pair], challengers: list[Contestant], everyone: list[Contestant]) -> dict[str, object]:
-    games = []
-    for black, white in pairs:
-        result = play_game(black.command, white.command, black.name, white.name)
-        print(
-            f"{black.name} (黒) {result.black_discs}-{result.white_discs} {white.name} (白): "
-            f"{result.winner} {result.reason} {result.detail}",
-            file=sys.stderr,
-        )
-        games.append(game_record(result))
+def play_pair(pair: Pair) -> dict[str, object]:
+    black, white = pair
+    result = play_game(black.command, white.command, black.name, white.name)
+    print(
+        f"{black.name} (黒) {result.black_discs}-{result.white_discs} {white.name} (白): "
+        f"{result.winner} {result.reason} {result.detail}",
+        file=sys.stderr,
+        flush=True,
+    )
+    return game_record(result)
+
+
+def play_pairs(
+    pairs: list[Pair], challengers: list[Contestant], everyone: list[Contestant], jobs: int = 1
+) -> dict[str, object]:
+    """pairs を打たせる。jobs 局を同時に打たせても、games の並びは pairs の並びのまま。"""
+    with ThreadPoolExecutor(max_workers=jobs) as pool:
+        games = list(pool.map(play_pair, pairs))
     players = {c.name: c.kind for c in everyone}
     return {"version": RESULTS_VERSION, "challengers": [c.name for c in challengers], "players": players, "games": games}
 
 
-def run_league(challengers: list[Contestant], opponents: list[Contestant]) -> dict[str, object]:
-    return play_pairs(challenge_pairs(challengers, opponents), challengers, challengers + opponents)
+def run_league(
+    challengers: list[Contestant], opponents: list[Contestant], among_challengers: bool = False, jobs: int = 1
+) -> dict[str, object]:
+    pairs = challenge_pairs(challengers, opponents, among_challengers)
+    return play_pairs(pairs, challengers, challengers + opponents, jobs)
 
 
-def run_round_robin(build: Path, max_clocks: int) -> dict[str, object]:
+def run_round_robin(build: Path, max_clocks: int, jobs: int = 1) -> dict[str, object]:
     cpus = [hdl_contestant(cpu.full_name, build, max_clocks) for cpu in all_active_cpus()]
     if not cpus:
         raise SystemExit("エラー: 対戦に出す CPU が 1 つもありません")
     references = [reference_contestant(REFERENCE_PREFIX + key) for key in REFERENCE_OPPONENTS]
-    return play_pairs(round_robin_pairs(cpus, references), cpus, cpus + references)
+    return play_pairs(round_robin_pairs(cpus, references), cpus, cpus + references, jobs)
 
 
 def run_challenge(args: argparse.Namespace) -> dict[str, object]:
@@ -147,7 +165,7 @@ def run_challenge(args: argparse.Namespace) -> dict[str, object]:
         names += [cpu.full_name for cpu in all_active_cpus()]
     unique = list(dict.fromkeys(name for name in names if name not in args.challenger))
     opponents = [contestant(name, args.build, args.max_clocks) for name in unique]
-    return run_league(challengers, opponents)
+    return run_league(challengers, opponents, among_challengers=args.all_opponents, jobs=args.jobs)
 
 
 def main() -> None:
@@ -158,13 +176,16 @@ def main() -> None:
     parser.add_argument("--build", type=Path, default=Path("build"))
     parser.add_argument("--max-clocks", type=int, default=DEFAULT_MAX_CLOCKS)
     parser.add_argument("--round-robin", action="store_true", help="main の全員の総当たり (順位表用)")
+    parser.add_argument("--jobs", type=int, default=1, help="同時に打たせる局の数")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
+    if args.jobs < 1:
+        parser.error("--jobs には 1 以上の数を渡してください")
 
     if args.round_robin:
         if args.challenger or args.opponent or args.all_opponents:
             parser.error("--round-robin は --challenger・--opponent・--all-opponents と一緒に使えません")
-        results = run_round_robin(args.build, args.max_clocks)
+        results = run_round_robin(args.build, args.max_clocks, args.jobs)
     elif args.challenger:
         results = run_challenge(args)
     else:
