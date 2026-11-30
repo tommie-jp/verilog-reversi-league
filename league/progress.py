@@ -301,9 +301,9 @@ def render(games: list[GameProgress], now: float | None = None, settings: Settin
     lines = [
         f"{len(games)} 局のうち、終わり {finished}・対局中 {playing}・待ち {len(games) - finished - playing}",
         *([f"1 手の持ち時間: {think}"] if think is not None else []),
-        *([f"全部が終わる見込み: {end_label(overall, now)}"] if overall is not None else []),
+        *([f"全局の推定終了時刻: {end_label(overall, now)}"] if overall is not None else []),
         "",
-        "| 局 | 黒 | 白 | 状態 | 手数 | 石 (黒-白) | 直前の手 | 読み (黒) | 読み (白) | 終わる見込み |",
+        "| 局 | 黒 | 白 | 状態 | 手数 | 石 (黒-白) | 直前の手 | 読み (黒) | 読み (白) | 推定終了時刻 |",
         "| ---: | --- | --- | --- | ---: | --- | --- | ---: | ---: | --- |",
         *(_row(number, game, now) for number, game in enumerate(games, start=1)),
     ]

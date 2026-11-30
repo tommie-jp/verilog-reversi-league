@@ -201,7 +201,7 @@
       ["石 (黒-白)", `${game.blackDiscs}-${game.whiteDiscs}`],
       ["直前の手", game.moves.length > 0 ? game.moves[game.moves.length - 1] : NO_VALUE],
       ["読み (黒・白)", `${depthLabel(game.depths.black)}・${depthLabel(game.depths.white)}`],
-      ["終わる見込み", endLabel(game.estimatedEnd)],
+      ["推定終了時刻", endLabel(game.estimatedEnd)],
     ];
     for (const [name, value] of rows) facts.append(element("dt", "", name), element("dd", "", value));
     card.appendChild(facts);
@@ -217,7 +217,7 @@
     const playing = games.filter((game) => game.state === "playing");
     const known = playing.every((game) => game.estimatedEnd !== null);
     if (playing.length > 0 && known && count("waiting") === 0) {
-      text += `。全部が終わる見込み: ${endLabel(Math.max(...playing.map((game) => game.estimatedEnd)))}`;
+      text += `。全局の推定終了時刻: ${endLabel(Math.max(...playing.map((game) => game.estimatedEnd)))}`;
     }
     return text;
   }
