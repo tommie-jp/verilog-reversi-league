@@ -9,6 +9,7 @@
 // (途中の石の数が多いほど有利とは限らない)。手が進むと、前の長さから新しい長さへ動く (CSS の transition)。
 import type { Color, GameSnapshot, Settings } from "../shared/progress.ts";
 import { element } from "./dom.ts";
+import { playerParts } from "./links.ts";
 import { rules } from "./replay.ts";
 
 const SIZE = 8;
@@ -194,13 +195,30 @@ function boardNode(game: GameSnapshot, animate: boolean): HTMLElement {
   return board;
 }
 
+/** CPU の名前を、GitHub のページへのリンクにする (新しいタブで開く)。リンクにしない部分は文字のまま。 */
+function playerNode(name: string): HTMLElement {
+  const node = element("span", "live-player");
+  for (const part of playerParts(name)) {
+    if (part.href === null) {
+      node.append(part.text);
+      continue;
+    }
+    const link = element("a", "", part.text);
+    link.href = part.href;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    node.append(link);
+  }
+  return node;
+}
+
 function cardNode(game: GameSnapshot, number: number, settings: Settings): HTMLElement {
   const card = element("section", `live-card is-${game.state}`);
   card.append(element("h3", "", `${number} 局目`));
   const players = element("p", "live-players");
   // 終わった局では、勝った側の名前に冠を付ける (引き分けには付けない)
   const crown = (color: Color): string => (game.state === "finished" && game.winner === color ? `${CROWN} ` : "");
-  players.append(`● ${crown("black")}${game.black}`, element("br"), `○ ${crown("white")}${game.white}`);
+  players.append(`● ${crown("black")}`, playerNode(game.black), element("br"), `○ ${crown("white")}`, playerNode(game.white));
   const key = `${number}:${game.black}:${game.white}`;
   const before = previousNumbers.get(key);
   previousNumbers.set(key, game.number);
