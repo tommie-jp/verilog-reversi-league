@@ -74,7 +74,8 @@ node server/main.ts <進み具合のファイル> [ポート] [打ち直しの�
 - 声のファイルを読み込めないときは、メニューに理由を出して、チャイムを鳴らす
 
 声のファイル (`src/assets/`) は、[VOICEVOX](https://voicevox.hiroshiba.jp/) で作った。
-クレジットは **VOICEVOX:ずんだもん、VOICEVOX:四国めたん、VOICEVOX:雨晴はう**。ページのメニューにも出している。
+クレジットは [VOICEVOX:ずんだもん](https://voicevox.hiroshiba.jp/product/zundamon/)、[VOICEVOX:四国めたん](https://voicevox.hiroshiba.jp/product/shikoku_metan/)、[VOICEVOX:雨晴はう](https://voicevox.hiroshiba.jp/product/amehare_hau/)。
+ページのメニューにも、同じ公式ページへのリンクを張って出している。
 この声のファイルを使うときは、VOICEVOX とキャラクターごとの利用規約に従い、同じクレジットを見える所に書くこと。
 
 | 声 | 利用規約 |
@@ -85,7 +86,7 @@ node server/main.ts <進み具合のファイル> [ポート] [打ち直しの�
 
 声を足すときは、キャラクターの利用規約を先に読む。合成した音声の二次配布を禁じている声は、
 このリポジトリ (公開) に声のファイルを置けないので、足さない。足せる声なら、`scripts/make-voice.sh` の `VOICES` と、
-`src/soundPlan.ts` の `SOUND_CHOICES`・`SOUND_LABELS` に足し、メニューと README のクレジットにも書く。
+`src/soundPlan.ts` の `SOUND_CHOICES`・`SOUND_LABELS` に足し、メニューと README のクレジットにも、公式ページへのリンクを張って書く。
 
 作り直すとき (言葉や声を変えるときは、スクリプトの頭の `VOICES` と `TEXTS` を変える):
 
