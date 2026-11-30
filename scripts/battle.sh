@@ -3,10 +3,18 @@
 #   - いつも CI と同じ版の道具 (scripts/in-ci-env.sh の Docker のコンテナ) の中で動かす
 #   - 打つ相手は CI と同じ決め方: league.toml の [battle] opponents = "own" なら自分の CPU どうしだけ、
 #     書かなければ参考の相手・main にいる全員の CPU・自分の CPU どうし
-#   - 考える時間はクロック数で数えるので、結果は CI と同じになる
-#   - 打っている最中は、1 分ごとに進み具合の表を表示する
+#   - 考える時間の上限は、既定で 1 手 1 秒に短くする (早く終わる)。短くできるのは、reversi_top に
+#     パラメータ THINK_CLOCKS (考える時間の上限のクロック数) を持つ CPU だけ。持たない CPU はそのまま打つ
+#   - -t ci なら CPU の設定のまま打つ。考える時間はクロック数で数えるので、結果は CI と同じになる
+#   - 打っている最中は、1 分ごとに進み具合の表と、終わる時刻の見込みを表示する
+#   - 進み具合のページを http://localhost:8765/ に出す (局ごとの盤・手数・石の数・読みの深さ・終わる見込み)。
+#     手が進むたびに、サーバー (league/live_server.mts) が WebSocket でブラウザへ押し出して書き換わる。
+#     TypeScript をそのまま実行できる Node (22.18 以上) が要る。無ければ、ページは出さずに対局だけする
 #
-# 使い方: scripts/battle.sh
+# 使い方: scripts/battle.sh [-t 秒|ci] [-p ポート]
+#   -t 秒       1 手に考える時間の上限 (秒)。省くと 1
+#   -t ci       CPU の設定のまま (CI と同じ)
+#   -p ポート   進み具合のページのポート。省くと 8765
 #
 # 結果は build-ci-env/<ID>/battle/ に置く:
 #   results.json       結果。1 局終わるたびに、そこまでの分を書く
@@ -18,10 +26,44 @@ here="$(dirname "${BASH_SOURCE[0]}")"
 source "$here/lib.sh"
 
 readonly REPORT_SECONDS=60
+readonly CLOCK_HZ=27000000
+readonly DEFAULT_THINK_SECONDS=1
+readonly DEFAULT_PORT=8765
+readonly USAGE="使い方: scripts/battle.sh [-t 秒|ci] [-p ポート]"
 
+think="$DEFAULT_THINK_SECONDS"
+port="$DEFAULT_PORT"
+while getopts "t:p:" opt; do
+    case "$opt" in
+    t) think="$OPTARG" ;;
+    p) port="$OPTARG" ;;
+    *) die "$USAGE" ;;
+    esac
+done
+shift $((OPTIND - 1))
+(($# == 0)) || die "$USAGE"
+[[ "$think" == ci || "$think" =~ ^[1-9][0-9]?$ ]] || die "-t には 1〜99 の秒数か ci を渡してください: $think"
+
+[[ "$port" =~ ^[1-9][0-9]{3,4}$ ]] && ((port <= 65535)) || die "-p には 1000〜65535 のポートを渡してください: $port"
+
+# コンテナの外: 進み具合のページのサーバーを立ててから、コンテナの中で自分を実行し直す。
+# コンテナにはネットワークを渡さないので、サーバーは外で動かし、進み具合のファイルを見張らせる
 if [[ -z "${IN_CI_ENV:-}" ]]; then
-    (($# == 0)) || die "使い方: scripts/battle.sh"
-    exec "$here/in-ci-env.sh" scripts/battle.sh
+    cd_repo_root
+    id=$(resolve_id)
+    server_pid=""
+    stop_server() {
+        [[ -z "$server_pid" ]] || kill "$server_pid" 2>/dev/null || true
+    }
+    trap stop_server EXIT
+    if command -v node >/dev/null 2>&1 && node -e 'process.exit(process.features.typescript ? 0 : 1)' 2>/dev/null; then
+        node league/live_server.mts "$CI_BUILD_DIR/$id/battle/progress.jsonl" "$port" &
+        server_pid=$!
+    else
+        echo "TypeScript を実行できる Node (22.18 以上) が無いので、進み具合のページは出しません" >&2
+    fi
+    ME="$id" "$here/in-ci-env.sh" scripts/battle.sh -t "$think"
+    exit
 fi
 
 cd_repo_root
@@ -42,7 +84,13 @@ else
     mapfile -t all < <(python3 -m league.entries all-active)
     scope_option=--all-opponents
 fi
-echo "== 対戦に出す CPU をプログラムにする"
+if [[ "$think" == ci ]]; then
+    echo "== 対戦に出す CPU をプログラムにする (考える時間は CPU の設定のまま。CI と同じ)"
+    unset THINK_CLOCKS
+else
+    echo "== 対戦に出す CPU をプログラムにする (考える時間の上限は 1 手 $think 秒。CI の結果とは違う手になる)"
+    export THINK_CLOCKS=$((think * CLOCK_HZ))
+fi
 for name in "${all[@]}"; do
     BUILD_ID="${name%%/*}" "$here/build.sh" "${name#*/}"
 done

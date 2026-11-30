@@ -1,0 +1,188 @@
+// league/live_core.mts・live_server.mts (進み具合のページ) の試験。node --test で動かす。
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import net from "node:net";
+import type { AddressInfo } from "node:net";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import type { TestContext } from "node:test";
+import * as core from "../../league/live_core.mts";
+import { createServer } from "../../league/live_server.mts";
+
+// 握手の返事 ({ head }) か、押し出された様子 ({ games })
+interface Message {
+  head?: string;
+  games?: core.GameSnapshot[];
+}
+
+const CLIENT_KEY = "dGhlIHNhbXBsZSBub25jZQ==";
+const PAIRS = { event: "pairs", pairs: [["alice/a", "alice/b"], ["alice/b", "alice/a"]], at: 0 };
+
+function move(
+  game: number,
+  number: number,
+  color: string,
+  name: string,
+  black: number,
+  white: number,
+  depth: number | null,
+  at: number,
+): core.ProgressEvent {
+  return { event: "move", game, number, color, move: name, black_discs: black, white_discs: white, depth, at };
+}
+
+test("握手の返事は RFC 6455 の例と同じ", () => {
+  assert.equal(core.acceptKey(CLIENT_KEY), "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=");
+});
+
+test("短い文字のフレームは RFC 6455 の例と同じ", () => {
+  assert.deepEqual(core.textFrame("Hello"), Buffer.concat([Buffer.from([0x81, 0x05]), Buffer.from("Hello")]));
+});
+
+test("長さで、フレームの長さの書き方が変わる", () => {
+  const medium = core.textFrame("a".repeat(126));
+  assert.deepEqual([...medium.subarray(0, 4)], [0x81, 126, 0, 126]);
+  const long = core.textFrame("a".repeat(70000));
+  assert.deepEqual([...long.subarray(0, 2)], [0x81, 127]);
+  assert.equal(long.readBigUInt64BE(2), 70000n);
+  assert.equal(long.length, 10 + 70000);
+});
+
+test("閉じる知らせを見分ける", () => {
+  assert.equal(core.isCloseFrame(Buffer.from([0x88, 0x80, 1, 2, 3, 4])), true);
+  assert.equal(core.isCloseFrame(Buffer.from([0x81, 0x80])), false);
+});
+
+test("書きかけの最後の行は残し、壊れた行は飛ばす", () => {
+  const { events, rest } = core.splitLines('{"event":"a"}\nこわれた\n{"event":"b"}\n{"event":"c');
+  assert.deepEqual(events.map((event) => event.event), ["a", "b"]);
+  assert.equal(rest, '{"event":"c');
+});
+
+test("まだ始まっていない局は待ち、手が進むと対局中、終わると終わり", () => {
+  const games = core.summarize([
+    PAIRS,
+    move(0, 1, "black", "f5", 4, 1, 7, 100),
+    move(0, 2, "white", "pass", 4, 1, null, 130),
+    { event: "end", game: 1, winner: "white", reason: "normal", black_discs: 20, white_discs: 44, at: 140 },
+  ]);
+  assert.equal(games[0].state, core.STATE_PLAYING);
+  assert.deepEqual(games[0].moves, ["f5", "pass"]);
+  assert.deepEqual(games[0].depths, { black: 7, white: null });
+  assert.equal(games[1].state, core.STATE_FINISHED);
+  assert.equal(games[1].whiteDiscs, 44);
+  assert.equal(core.summarize([PAIRS])[1].state, core.STATE_WAITING);
+});
+
+test("終わる見込みは、ここまでの 1 手あたりの時間に空きの升の数を掛ける", () => {
+  // 100 秒目と 130 秒目に 1 手ずつ → 1 手 30 秒。空きは 64 - 6 = 58 升
+  const games = core.summarize([PAIRS, move(0, 1, "black", "f5", 4, 1, null, 100), move(0, 2, "white", "f6", 3, 3, null, 130)]);
+  assert.equal(core.estimatedEnd(games[0]), 130 + 30 * 58);
+  assert.equal(core.estimatedEnd(games[1]), null);
+  assert.equal(core.snapshot(games)[0].estimatedEnd, 130 + 30 * 58);
+});
+
+// ---- サーバー ----
+
+function startServer(t: TestContext): Promise<{ progress: string; port: number }> {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "live-test-"));
+  const progress = path.join(directory, "progress.jsonl");
+  const { server, stop } = createServer(progress);
+  t.after(() => {
+    stop();
+    fs.rmSync(directory, { recursive: true, force: true });
+  });
+  return new Promise((resolve) => {
+    server.listen(0, "127.0.0.1", () => resolve({ progress, port: (server.address() as AddressInfo).port }));
+  });
+}
+
+/** WebSocket の握手をし、届いた文字のフレームを順に渡す。 */
+function openSocket(port: number, origin: string, onMessage: (message: Message) => void): net.Socket {
+  const socket = net.connect(port, "127.0.0.1");
+  let buffer: Buffer = Buffer.alloc(0);
+  let head: string | null = null;
+  socket.write(
+    `GET /ws HTTP/1.1\r\nHost: localhost:${port}\r\nOrigin: ${origin}\r\nUpgrade: websocket\r\n` +
+      `Connection: Upgrade\r\nSec-WebSocket-Key: ${CLIENT_KEY}\r\nSec-WebSocket-Version: 13\r\n\r\n`,
+  );
+  socket.on("data", (data: Buffer) => {
+    buffer = Buffer.concat([buffer, data]);
+    if (head === null) {
+      const end = buffer.indexOf("\r\n\r\n");
+      if (end < 0) return;
+      head = buffer.subarray(0, end).toString("latin1");
+      buffer = buffer.subarray(end + 4);
+      onMessage({ head });
+    }
+    while (buffer.length >= 2) {
+      let length = buffer[1];
+      let start = 2;
+      if (length === 126) {
+        if (buffer.length < 4) return;
+        length = buffer.readUInt16BE(2);
+        start = 4;
+      }
+      if (buffer.length < start + length) return;
+      onMessage(JSON.parse(buffer.subarray(start, start + length).toString("utf8")) as Message);
+      buffer = buffer.subarray(start + length);
+    }
+  });
+  return socket;
+}
+
+test("ページと部品を返し、決まった道のほかは 404", async (t: TestContext) => {
+  const { port } = await startServer(t);
+  const page = await fetch(`http://127.0.0.1:${port}/`);
+  assert.equal(page.status, 200);
+  assert.match(await page.text(), /live_page\.js/);
+  assert.equal((await fetch(`http://127.0.0.1:${port}/replay.js`)).status, 200);
+  assert.equal((await fetch(`http://127.0.0.1:${port}/progress.jsonl`)).status, 404);
+  assert.equal((await fetch(`http://127.0.0.1:${port}/..%2Fsite.py`)).status, 404);
+});
+
+test("WebSocket で、いまの様子と、書き足された手が押し出される", async (t: TestContext) => {
+  const { progress, port } = await startServer(t);
+  fs.writeFileSync(progress, JSON.stringify(PAIRS) + "\n");
+  const messages: Message[] = [];
+  await new Promise<void>((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error("押し出しが届かない")), 5000);
+    const socket = openSocket(port, `http://localhost:${port}`, (message) => {
+      messages.push(message);
+      const games = message.games ?? [];
+      if (games.length === 2 && games[0].number === 0 && messages.length < 20) {
+        fs.appendFileSync(progress, JSON.stringify(move(0, 1, "black", "f5", 4, 1, 9, 100)) + "\n");
+      }
+      if (games.length === 2 && games[0].number === 1) {
+        clearTimeout(timeout);
+        socket.destroy();
+        resolve();
+      }
+    });
+    t.after(() => socket.destroy());
+  });
+  const head = messages[0].head ?? "";
+  assert.match(head, /101 Switching Protocols/);
+  assert.match(head, /s3pPLMBiTxaQ9kYGzzhZRbK\+xOo=/);
+  const last = (messages[messages.length - 1].games ?? [])[0];
+  assert.deepEqual(last.moves, ["f5"]);
+  assert.equal(last.depths.black, 9);
+});
+
+test("よそのサイトのページからの WebSocket は断る", async (t: TestContext) => {
+  const { port } = await startServer(t);
+  const head = await new Promise<string>((resolve) => {
+    const socket = net.connect(port, "127.0.0.1");
+    let text = "";
+    socket.write(
+      `GET /ws HTTP/1.1\r\nHost: localhost:${port}\r\nOrigin: http://evil.example\r\nUpgrade: websocket\r\n` +
+        `Connection: Upgrade\r\nSec-WebSocket-Key: ${CLIENT_KEY}\r\nSec-WebSocket-Version: 13\r\n\r\n`,
+    );
+    socket.on("data", (data: Buffer) => {
+      text += data.toString("latin1");
+    });
+    socket.on("close", () => resolve(text));
+  });
+  assert.match(head, /403 Forbidden/);
+});

@@ -10,6 +10,8 @@
     readonly SAMPLE_DIR="$EXAMPLES_DIR/01-verilog-legal-min"
     # 作ったプログラムの置き場所。scripts/in-ci-env.sh は、手元のものと混ぜないよう別の場所にする
     readonly BUILD_DIR="${BUILD_DIR:-build}"
+    # scripts/in-ci-env.sh のコンテナの中で作ったものの置き場所
+    readonly CI_BUILD_DIR="build-ci-env"
     readonly CPU_NAME_REGEX='^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$'
 }
 

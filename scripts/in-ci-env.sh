@@ -16,7 +16,6 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 readonly IMAGE="verilog-reversi-league-ci"
-readonly CI_BUILD_DIR="build-ci-env"
 
 cd_repo_root
 require_cmd docker
