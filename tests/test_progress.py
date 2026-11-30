@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 from league.opponents import REFERENCE_OPPONENTS
-from league.progress import ProgressWriter, read_events, render, summarize
+from league.progress import ProgressWriter, Settings, read_events, render, settings_of, summarize, think_time_label
 from league.run import Contestant, play_pairs, round_robin_pairs
 
 
@@ -86,6 +86,42 @@ class ProgressTest(unittest.TestCase):
         (old_game,) = summarize(old_lines)
         self.assertIsNone(old_game.estimated_end())
         self.assertNotIn("全部が終わる見込み", render([old_game]))
+
+    def test_end_is_estimated_from_the_first_move_when_the_start_is_known(self) -> None:
+        # 100 秒目に始まり、130 秒目に 1 手 → 1 手 30 秒。空きは 64 - 5 = 59 升
+        times = iter([0.0, 100.0, 130.0])
+        writer = ProgressWriter(self.path, clock=lambda: next(times))
+        writer.pairs([("alice/a", "alice/b")])
+        writer.start(0)
+        writer.move(0, number=1, color="black", move="f5", black_discs=4, white_discs=1, depth=None)
+        (game,) = summarize(read_events(self.path))
+        self.assertEqual(game.estimated_end(), 130.0 + 30.0 * 59)
+
+    def test_a_started_game_is_playing_before_its_first_move(self) -> None:
+        writer = ProgressWriter(self.path)
+        writer.pairs([("alice/a", "alice/b")])
+        writer.start(0)
+        (game,) = summarize(read_events(self.path))
+        self.assertEqual(game.state, "playing")
+        self.assertIsNone(game.estimated_end())
+
+    def test_think_time_is_written_with_the_pairs_and_shown(self) -> None:
+        writer = ProgressWriter(self.path, think_seconds=60, limit_seconds=90)
+        writer.pairs([("alice/a", "alice/b")])
+        events = read_events(self.path)
+        self.assertEqual(settings_of(events), Settings(60.0, 90.0))
+        self.assertIn("1 手の持ち時間: 60 秒 (90 秒を超えると時間切れ)", render(summarize(events), settings=settings_of(events)))
+
+    def test_think_time_left_to_the_cpu_and_old_files_without_it(self) -> None:
+        self.assertEqual(think_time_label(Settings(None, 60.0)), "CPU の設定のまま (60 秒を超えると時間切れ)")
+        self.assertIsNone(think_time_label(Settings()))
+        self.assertEqual(settings_of([{"event": "pairs", "pairs": []}]), Settings())
+
+    def test_time_us_of_each_move_is_written(self) -> None:
+        writer = ProgressWriter(self.path)
+        writer.pairs([("alice/a", "alice/b")])
+        writer.move(0, number=1, color="black", move="f5", black_discs=4, white_discs=1, depth=None, time_us=1500)
+        self.assertEqual(read_events(self.path)[-1]["time_us"], 1500)
 
     def test_play_pairs_writes_every_move_and_the_end_of_every_game(self) -> None:
         greedy, random = cpu("alice/greedy", "greedy"), cpu("alice/random", "random")

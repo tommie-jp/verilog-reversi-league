@@ -51,8 +51,8 @@ const FILES: Readonly<Record<string, { file: string; type: string }>> = {
   "/live_page.js": { file: "live_page.js", type: "text/javascript; charset=utf-8" },
 };
 
-/** 進み具合のファイルを追う。書き足された分だけ読み、変わったら onChange(局の並び) を呼ぶ。 */
-function follow(progressPath: string, onChange: (games: readonly core.Game[]) => void): NodeJS.Timeout {
+/** 進み具合のファイルを追う。書き足された分だけ読み、変わったら onChange(ここまでの行) を呼ぶ。 */
+function follow(progressPath: string, onChange: (events: readonly core.ProgressEvent[]) => void): NodeJS.Timeout {
   let offset = 0;
   let rest = "";
   let events: core.ProgressEvent[] = [];
@@ -81,7 +81,7 @@ function follow(progressPath: string, onChange: (games: readonly core.Game[]) =>
     const split = core.splitLines(rest + buffer.toString("utf8"));
     rest = split.rest;
     events = [...events, ...split.events];
-    onChange(core.summarize(events));
+    onChange(events);
   }
   return setInterval(check, WATCH_MS);
 }
@@ -94,7 +94,7 @@ function isLocalPage(request: http.IncomingMessage): boolean {
 /** サーバーを作る。止めるときは、返した stop を呼ぶ (見張りを止め、つながっている相手を切る)。 */
 export function createServer(progressPath: string): { server: http.Server; stop: () => void } {
   const sockets = new Set<Socket>();
-  let latest = JSON.stringify({ games: [] });
+  let latest = JSON.stringify(core.message([]));
 
   const server = http.createServer((request, response) => {
     const headers = { "Cache-Control": "no-store" };
@@ -135,8 +135,8 @@ export function createServer(progressPath: string): { server: http.Server; stop:
     socket.on("error", drop);
   });
 
-  const timer = follow(progressPath, (games) => {
-    latest = JSON.stringify({ games: core.snapshot(games) });
+  const timer = follow(progressPath, (events) => {
+    latest = JSON.stringify(core.message(events));
     const frame = core.textFrame(latest);
     for (const socket of sockets) socket.write(frame);
   });

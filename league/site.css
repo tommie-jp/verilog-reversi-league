@@ -224,3 +224,34 @@ details.kifu[open] summary { border-bottom: none; }
 .live-card dl { display: grid; grid-template-columns: auto 1fr; gap: 0.1rem 0.75rem; margin: 0.5rem 0 0; }
 .live-card dt { opacity: 0.7; }
 .live-card dd { margin: 0; }
+.live-clock { margin-top: 0.6rem; }
+.live-clock-head { display: flex; justify-content: space-between; gap: 0.5rem; margin: 0 0 0.25rem; font-size: 0.9rem; }
+.live-clock-text { font-variant-numeric: tabular-nums; }
+.live-clock-bar { height: 0.7rem; border-radius: 999px; background: color-mix(in srgb, currentColor 15%, transparent); overflow: hidden; }
+.live-clock-fill { height: 100%; width: 100%; border-radius: 999px; background: #2e9d5b; }
+.live-clock-fill.is-low { background: #d9a400; }
+.live-clock-fill.is-critical { background: #d4483b; }
+
+/* 優勢ゲージ (格闘ゲームの体力ゲージ風)。左から黒、右から白 */
+.live-gauge { margin: 0 0 0.6rem; }
+.live-gauge-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 0.2rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.live-gauge-vs { font-style: italic; letter-spacing: 0.08em; color: #c0392b; }
+.live-gauge-bar {
+  position: relative;
+  display: flex;
+  height: 1.1rem;
+  border: 2px solid #1b1b1b;
+  border-radius: 4px;
+  background: #1b1b1b;
+  overflow: hidden;
+  transform: skewX(-12deg);
+  box-shadow: 0 0 0 2px #e8b923;
+}
+.live-gauge-black, .live-gauge-white { height: 100%; transition: width 0.8s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.live-gauge-black { background: linear-gradient(180deg, #6b6b6b, #0b0b0b 60%, #2a2a2a); }
+.live-gauge-white { background: linear-gradient(180deg, #ffffff, #cfd6d2 60%, #f2f2f2); }
+.live-gauge-center { position: absolute; left: 50%; top: -2px; bottom: -2px; width: 2px; background: #e8b923; }
+.is-black-ahead .is-black, .is-white-ahead .is-white { text-shadow: 0 0 6px #e8b923, 0 0 2px #e8b923; }
+@media (prefers-reduced-motion: reduce) {
+  .live-gauge-black, .live-gauge-white { transition: none; }
+}
