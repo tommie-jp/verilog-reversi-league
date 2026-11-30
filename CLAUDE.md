@@ -22,7 +22,8 @@ Verilog で書いたリバーシの CPU どうしを、GitHub Actions の中の�
 - `entries/<ID>/` — 投稿。`league.toml` で対戦に出す CPU を選ぶ (3 つまで)
 - `tests/` — 試験。`python3 -m unittest discover -s tests -t .`・`node --test tests/js/*.test.js tests/js/*.test.mts`・
   `tests/scripts-test.sh`。TypeScript の型の検査は `npm ci && npx tsc --noEmit`
-- `.github/workflows/` — `lint.yml` (markdownlint・shellcheck・試験)、`battle.yml` (対戦、読み取り専用)、`publish.yml` (結果を PR にコメント)。
+- `.github/workflows/` — `lint.yml` (markdownlint・shellcheck・試験)、`battle.yml` (対戦、読み取り専用。検査は毎回、対局は PR に `battle` のラベルが付いたときだけ)、
+  `league.yml` (順位表の総当たり。手動の実行だけ)、`publish.yml` (結果を PR にコメント)。
   `.github/CODEOWNERS` で `entries/` 以外の変更は管理者のレビューを必須にする
 - `_del/` — 削除予定ファイルの一時置き場 (コミット対象外)
 

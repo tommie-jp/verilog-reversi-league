@@ -1,5 +1,7 @@
-# 順位表の CI。main の投稿が変わったら、全員の対戦に出す CPU で総当たりをし、
-# 成績と履歴のページを GitHub Pages に出す。
+# 順位表の CI。全員の対戦に出す CPU で総当たりをし、成績と履歴のページを GitHub Pages に出す。
+#
+# αβ の CPU が入ると総当たりは何時間もかかるので、main に push しても自動では動かさない。
+# 順位表を更新したいときに、管理者が動かす: gh workflow run league.yml
 #
 # main に入った投稿も、参加者が書いた信用しないコードとして扱う。
 # - play: 投稿を動かす。権限は contents: read だけで、secret も渡さない。
@@ -8,15 +10,6 @@
 name: league
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "entries/**"
-      - "league/**"
-      - "harness/**"
-      - "scripts/build.sh"
-      - "scripts/lib.sh"
-      - ".github/workflows/league.yml"
   workflow_dispatch:
     inputs:
       start_fresh:

@@ -397,7 +397,7 @@ def render_history(history: dict[str, Any], repo: str) -> str:
         return page("履歴", "history.html", EMPTY_TEXT, repo)
     parts = [
         "<h2>総当たりの履歴</h2>",
-        f'<p class="note">main の投稿が変わるたびに総当たりをし直す。新しい順に {len(history["rounds"])} 回分。</p>',
+        f'<p class="note">管理者が順位表を更新するたびに、main の全員で総当たりをし直す。新しい順に {len(history["rounds"])} 回分。</p>',
     ]
     for i, item in enumerate(history["rounds"]):
         results = item["results"]
