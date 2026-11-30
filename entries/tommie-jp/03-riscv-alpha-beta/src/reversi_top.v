@@ -1,14 +1,15 @@
 // DarkRISC-V (RV32I) の上で、C で書いたリバーシのプログラムを動かす CPU。
-// 合法手のうち、マスの番号が一番小さい手に打つ (examples/01-verilog-legal-min と同じ手を選ぶ)。
+// αβ 法で先を読み、一番よい手を打つ。考える時間は、クロックのカウンタを読んで 10 秒までにする。
 //
 // このファイルは、コア・メモリ・UART をつなぐだけ。手を決めるのは fw/main.c で、
 // それを gcc でコンパイルした結果が rom.v に入っている。
 //
 // メモリの地図 (アドレスの上位 4 ビットで分ける)
 //   0x0000_0000  ROM   プログラムと定数 (rom.v)
-//   0x1000_0000  RAM   1 KB。変数とスタック (ram.v)
+//   0x1000_0000  RAM   4 KB。変数とスタック (ram.v)
 //   0x2000_0000  UART  +0: 読むと受信した 1 バイト (FIFO から取り出す)、書くと 1 バイト送る
 //                      +4: 状態。ビット 0 = 受信したバイトがある、ビット 1 = 送信中
+//                      +8: リセットからのクロック数 (32 ビット。考える時間を測るのに使う)
 `default_nettype none
 
 module reversi_top (
@@ -18,7 +19,7 @@ module reversi_top (
     output wire uart_tx
 );
     localparam integer CLKS_PER_BIT = 234;  // 27 MHz / 115200 bps
-    localparam integer RAM_AW       = 8;    // 256 語 = 1 KB
+    localparam integer RAM_AW       = 10;   // 1,024 語 = 4 KB (ブロック RAM の数は 1 KB と同じ)
     localparam integer RX_FIFO_AW   = 5;    // 32 バイト
 
     localparam [3:0] AREA_RAM  = 4'h1;
@@ -91,7 +92,7 @@ module reversi_top (
     reg  [7:0] tx_data;
     wire       tx_busy;
 
-    wire uart_data_reg = sel_uart && !daddr[2];
+    wire uart_data_reg = sel_uart && (daddr[3:2] == 2'd0);
     // 読み出しの 2 クロック目 (コアが値を受け取るクロック) で、FIFO を 1 つ進める
     wire fifo_pop = ddreq && drd && uart_data_reg && read_ack;
 
@@ -116,10 +117,21 @@ module reversi_top (
         end
     end
 
+    // リセットからのクロック数。プログラムが考える時間を測るのに使う
+    reg [31:0] clock_count;
+    always @(posedge clk) begin
+        if (res) clock_count <= 32'd0;
+        else     clock_count <= clock_count + 32'd1;
+    end
+
     // UART のレジスタも、メモリと同じく 1 クロック遅らせて出す
     reg [31:0] uart_data;
     always @(posedge clk) begin
-        uart_data <= daddr[2] ? {30'd0, tx_busy || tx_start, !fifo_empty} : {24'd0, fifo_byte};
+        case (daddr[3:2])
+            2'd0:    uart_data <= {24'd0, fifo_byte};
+            2'd1:    uart_data <= {30'd0, tx_busy || tx_start, !fifo_empty};
+            default: uart_data <= clock_count;
+        endcase
     end
 
     assign datai = sel_ram ? ram_data : sel_uart ? uart_data : rom_data;

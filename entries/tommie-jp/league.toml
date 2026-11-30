@@ -5,5 +5,5 @@
 [cpus.01-verilog-legal-min]
 active = true
 
-[cpus.02-darkriscv-legal-min]
+[cpus.03-riscv-alpha-beta]
 active = true
