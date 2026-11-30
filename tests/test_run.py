@@ -47,7 +47,25 @@ class RoundRobinTest(unittest.TestCase):
         self.assertNotIn(("alice/a", "alice/b"), alone)
         self.assertEqual(len(alone), 4)
         together = names(challenge_pairs(challengers, [ref("ref/random")], among_challengers=True))
-        self.assertEqual(together[4:], [("alice/a", "alice/b"), ("alice/b", "alice/a")])
+        self.assertEqual(together[:2], [("alice/b", "alice/a"), ("alice/a", "alice/b")])
+        self.assertEqual(len(together), 6)
+
+    def test_games_among_challengers_come_first_latest_challengers_first(self) -> None:
+        # 両方が考える長い局から打ち始め、後に並ぶ CPU どうしの組を一番先にする
+        challengers = [hdl("alice/01"), hdl("alice/03"), hdl("alice/04")]
+        pairs = names(challenge_pairs(challengers, [ref("ref/random")], among_challengers=True))
+        self.assertEqual(
+            pairs[:6],
+            [
+                ("alice/04", "alice/03"),
+                ("alice/03", "alice/04"),
+                ("alice/04", "alice/01"),
+                ("alice/01", "alice/04"),
+                ("alice/03", "alice/01"),
+                ("alice/01", "alice/03"),
+            ],
+        )
+        self.assertEqual(len(pairs), 6 + 3 * 2)
 
     def test_no_pair_is_played_twice(self) -> None:
         cpus = [hdl("alice/a"), hdl("bob/b"), hdl("carol/c")]
