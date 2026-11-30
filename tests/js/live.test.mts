@@ -75,7 +75,7 @@ test("まだ始まっていない局は待ち、手が進むと対局中、終�
   assert.equal(core.summarize([PAIRS])[1].state, core.STATE_WAITING);
 });
 
-test("終わる見込みは、ここまでの 1 手あたりの時間に空きの升の数を掛ける", () => {
+test("推定終了時刻は、ここまでの 1 手あたりの時間に空きの升の数を掛ける", () => {
   // 100 秒目と 130 秒目に 1 手ずつ → 1 手 30 秒。空きは 64 - 6 = 58 升
   const games = core.summarize([PAIRS, move(0, 1, "black", "f5", 4, 1, null, 100), move(0, 2, "white", "f6", 3, 3, null, 130)]);
   assert.equal(core.estimatedEnd(games[0]), 130 + 30 * 58);
@@ -83,7 +83,7 @@ test("終わる見込みは、ここまでの 1 手あたりの時間に空き�
   assert.equal(core.snapshot(games)[0].estimatedEnd, 130 + 30 * 58);
 });
 
-test("局の始まりの時刻があれば、終わる見込みは 1 手目から出る", () => {
+test("局の始まりの時刻があれば、推定終了時刻は 1 手目から出る", () => {
   // 100 秒目に始まり、130 秒目に 1 手 → 1 手 30 秒。空きは 64 - 5 = 59 升
   const games = core.summarize([PAIRS, { event: "start", game: 0, at: 100 }, move(0, 1, "black", "f5", 4, 1, null, 130)]);
   assert.equal(core.estimatedEnd(games[0]), 130 + 30 * 59);

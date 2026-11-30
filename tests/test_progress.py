@@ -60,7 +60,7 @@ class ProgressTest(unittest.TestCase):
         self.assertIn("| 2 | alice/b | alice/a | 待ち |", text)
 
     def test_end_is_estimated_from_the_pace_so_far_and_the_empty_squares(self) -> None:
-        # 100 秒目と 130 秒目に 1 手ずつ → 1 手 30 秒。空きは 64 - 6 = 58 升 → 130 + 30 * 58 秒目に終わる見込み
+        # 100 秒目と 130 秒目に 1 手ずつ → 1 手 30 秒。空きは 64 - 6 = 58 升 → 130 + 30 * 58 秒目に推定終了時刻
         times = iter([0.0, 100.0, 130.0])
         writer = ProgressWriter(self.path, clock=lambda: next(times))
         writer.pairs([("alice/a", "alice/b")])
@@ -70,7 +70,7 @@ class ProgressTest(unittest.TestCase):
         self.assertEqual(game.estimated_end(), 130.0 + 30.0 * 58)
         text = render([game], now=130.0)
         self.assertIn("(あと 29 分)", text)
-        self.assertIn("全部が終わる見込み:", text)
+        self.assertIn("全局の推定終了時刻:", text)
 
     def test_end_is_not_estimated_after_only_one_move_or_for_old_lines_without_time(self) -> None:
         writer = ProgressWriter(self.path)
@@ -85,7 +85,7 @@ class ProgressTest(unittest.TestCase):
         ]
         (old_game,) = summarize(old_lines)
         self.assertIsNone(old_game.estimated_end())
-        self.assertNotIn("全部が終わる見込み", render([old_game]))
+        self.assertNotIn("全局の推定終了時刻", render([old_game]))
 
     def test_end_is_estimated_from_the_first_move_when_the_start_is_known(self) -> None:
         # 100 秒目に始まり、130 秒目に 1 手 → 1 手 30 秒。空きは 64 - 5 = 59 升

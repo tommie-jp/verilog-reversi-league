@@ -7,7 +7,7 @@
 #     パラメータ THINK_CLOCKS (考える時間の上限のクロック数) を持つ CPU だけ。持たない CPU はそのまま打つ
 #   - -t ci なら CPU の設定のまま打つ。考える時間はクロック数で数えるので、結果は CI と同じになる
 #   - 打っている最中は、1 分ごとに進み具合の表と、終わる時刻の見込みを表示する
-#   - 進み具合のページを http://localhost:8765/ に出す (局ごとの盤・手数・石の数・読みの深さ・終わる見込み)。
+#   - 進み具合のページを http://localhost:8765/ に出す (局ごとの盤・手数・石の数・読みの深さ・推定終了時刻)。
 #     手が進むたびに、サーバー (league/live_server.mts) が WebSocket でブラウザへ押し出して書き換わる。
 #     TypeScript をそのまま実行できる Node (22.18 以上) が要る。無ければ、ページは出さずに対局だけする
 #
@@ -63,7 +63,7 @@ if [[ -z "${IN_CI_ENV:-}" ]]; then
     if command -v node >/dev/null 2>&1 && node -e 'process.exit(process.features.typescript ? 0 : 1)' 2>/dev/null; then
         node league/live_server.mts "$CI_BUILD_DIR/$id/battle/progress.jsonl" "$port" &
         server_pid=$!
-        echo "== 進み具合のページ (盤・持ち時間・優勢ゲージ・終わる見込み): http://localhost:$port/"
+        echo "== 進み具合のページ (盤・持ち時間・優勢ゲージ・推定終了時刻): http://localhost:$port/"
     else
         echo "TypeScript を実行できる Node (22.18 以上) が無いので、進み具合のページは出しません" >&2
     fi
