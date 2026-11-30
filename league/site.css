@@ -255,3 +255,17 @@ details.kifu[open] summary { border-bottom: none; }
 @media (prefers-reduced-motion: reduce) {
   .live-gauge-black, .live-gauge-white { transition: none; }
 }
+
+/* 持ち時間の設定と、打ち直しの確認のモーダル */
+.live-control { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin: 0 0 1rem; }
+.live-control[hidden] { display: none; }
+.live-control input[type="number"] { width: 4.5rem; }
+.live-reset { padding: 0.35rem 0.9rem; border: 1px solid #a5281b; border-radius: 6px; background: #c0392b; color: #fff; font-weight: 700; cursor: pointer; }
+.live-reset:hover { background: #a5281b; }
+.live-dialog { max-width: min(28rem, calc(100vw - 32px)); border: 1px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: 10px; }
+.live-dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
+.live-dialog h3 { margin-top: 0; }
+.live-dialog-buttons { display: flex; justify-content: flex-end; gap: 0.5rem; }
+.live-dialog-buttons button { padding: 0.35rem 0.9rem; border-radius: 6px; cursor: pointer; }
+.live-sound { padding: 0.3rem 0.8rem; border: 1px solid color-mix(in srgb, currentColor 30%, transparent); border-radius: 6px; background: transparent; color: inherit; cursor: pointer; }
+.live-sound[aria-pressed="true"] { border-color: #2e9d5b; }

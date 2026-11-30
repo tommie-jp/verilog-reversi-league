@@ -45,6 +45,31 @@ export interface GameSnapshot extends Game {
   readonly realPerSim: number | null;
 }
 
+// ページから打ち直しを頼むときの、1 手の持ち時間の上限 (秒)。CPU のパラメータ THINK_CLOCKS は 32 ビットの
+// 符号付き整数なので、27 MHz で 79 秒 (21.33 億クロック) まで。80 秒だと 21.6 億で溢れる
+export const MAX_THINK_SECONDS = 79;
+
+/** 打ち直すときの 1 手の持ち時間。"ci" は CPU の設定のまま (CI と同じ)。 */
+export type Think = "ci" | number;
+
+/**
+ * ページから届いた打ち直しの頼み ({"think": 60} か {"think": "ci"}) を確かめる。形が違えば null。
+ * 信用しない入力なので、決まった形のほかは受け付けない。
+ */
+export function parseRestart(text: string): Think | null {
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (data === null || typeof data !== "object" || Array.isArray(data)) return null;
+  const think = (data as Record<string, unknown>).think;
+  if (think === "ci") return "ci";
+  if (typeof think === "number" && Number.isInteger(think) && think >= 1 && think <= MAX_THINK_SECONDS) return think;
+  return null;
+}
+
 /** 1 手の持ち時間。thinkSeconds が null なら CPU の設定のまま。古い行からは、どちらも null。 */
 export interface Settings {
   readonly thinkSeconds: number | null;

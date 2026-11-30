@@ -5,10 +5,13 @@
 // 局ごとの様子を WebSocket でブラウザへ押し出す。ページの側は、届いたとおりに盤を描き直すだけ。
 //
 //   - 手元だけに開く (127.0.0.1)。よそのサイトのページからの WebSocket は断る (Origin を確かめる)
-//   - 返すのは決まった道 (/・/style.css・/replay.js・/live_page.js・/ws) だけ。リクエストの道をファイルの名前に使わない
+//   - 返すのは決まった道 (/・/style.css・/replay.js・/live_page.js・/ws・/api/restart) だけ。リクエストの道をファイルの名前に使わない
+//   - 打ち直しの頼み (POST /api/restart、{"think": 60} か {"think": "ci"}) は、このサーバーが出したページからだけ受け付け、
+//     頼みのファイル (3 つ目の引数) に持ち時間を 1 行書くだけ。対局を止めて打ち直すのは scripts/battle.sh がする。
+//     頼みのファイルを渡さなければ、打ち直しは受け付けない
 //   - Node の標準のモジュールだけで動く。TypeScript のまま Node (22.18 以上) で実行する。npm install もビルドも要らない
 //
-// 使い方: node league/live_server.mts <進み具合のファイル> [ポート]
+// 使い方: node league/live_server.mts <進み具合のファイル> [ポート] [打ち直しの頼みのファイル]
 import fs from "node:fs";
 import http from "node:http";
 import type { Socket } from "node:net";
@@ -23,6 +26,8 @@ const BIND_ADDRESS = "127.0.0.1";
 const LOCAL_HOSTS = ["localhost", "127.0.0.1"];
 // 進み具合のファイルに書き足しが無いかを見に行く間隔
 const WATCH_MS = 300;
+// 打ち直しの頼みの大きさの上限 (バイト)
+const MAX_REQUEST_BYTES = 1024;
 
 const PAGE = `<!doctype html>
 <html lang="ja">
@@ -39,8 +44,26 @@ const PAGE = `<!doctype html>
 <h2>対局の進み具合</h2>
 <p class="meta" id="live-summary">つなぐところ</p>
 <p class="note" id="live-status"></p>
+<p><button type="button" class="live-sound" id="live-sound" aria-pressed="false">🔇 音を出す</button></p>
+<form class="live-control" id="live-control" hidden>
+<label>1 手の持ち時間 <input type="number" id="live-think" min="1" step="1" required> 秒</label>
+<label><input type="checkbox" id="live-think-ci"> CPU の設定のまま (CI と同じ)</label>
+<button type="submit" class="live-reset">リセットして打ち直す</button>
+<span class="note" id="live-control-status" role="status"></span>
+</form>
 <div class="live-grid"></div>
 </main>
+<dialog class="live-dialog" id="live-dialog">
+<form method="dialog">
+<h3>すべての局を打ち直しますか?</h3>
+<p id="live-dialog-text"></p>
+<p class="note">いま打っている局は止まり、結果は残らない。CPU を作り直すので、始まるまで数十秒かかる。</p>
+<div class="live-dialog-buttons">
+<button value="cancel" autofocus>やめる</button>
+<button value="confirm" class="live-reset">打ち直す</button>
+</div>
+</form>
+</dialog>
 </body>
 </html>
 `;
@@ -64,10 +87,11 @@ function follow(progressPath: string, onChange: (events: readonly core.ProgressE
       size = 0; // まだ無い
     }
     if (size < offset) {
-      // 作り直された (次の対戦が始まった)。頭から読み直す
+      // 作り直された (打ち直した・次の対戦が始まった)。頭から読み直し、ページにも空になったことを知らせる
       offset = 0;
       rest = "";
       events = [];
+      onChange(events);
     }
     if (size === offset) return;
     const buffer = Buffer.alloc(size - offset);
@@ -91,10 +115,74 @@ function isLocalPage(request: http.IncomingMessage): boolean {
   return LOCAL_HOSTS.includes(host.split(":")[0]) && request.headers.origin === `http://${host}`;
 }
 
-/** サーバーを作る。止めるときは、返した stop を呼ぶ (見張りを止め、つながっている相手を切る)。 */
-export function createServer(progressPath: string): { server: http.Server; stop: () => void } {
+/** 打ち直しの頼みを、頼みのファイルに書く。読みかけが見えないよう、別の名前で書いてから置き換える。 */
+function writeRestart(controlPath: string, think: core.Think): void {
+  const temporary = `${controlPath}.tmp`;
+  fs.mkdirSync(path.dirname(controlPath), { recursive: true });
+  fs.writeFileSync(temporary, `${think}\n`);
+  fs.renameSync(temporary, controlPath);
+}
+
+function sendJson(response: http.ServerResponse, status: number, body: object): void {
+  response.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+  response.end(JSON.stringify(body));
+}
+
+/** POST /api/restart。このサーバーが出したページからの、決まった形の頼みだけを受け付ける。 */
+function handleRestart(request: http.IncomingMessage, response: http.ServerResponse, controlPath: string): void {
+  if (request.method !== "POST") {
+    sendJson(response, 405, { ok: false, error: "POST で送ってください" });
+    return;
+  }
+  if (!isLocalPage(request)) {
+    sendJson(response, 403, { ok: false, error: "このページの外からは打ち直せません" });
+    return;
+  }
+  if (!(request.headers["content-type"] ?? "").startsWith("application/json")) {
+    sendJson(response, 415, { ok: false, error: "JSON で送ってください" });
+    return;
+  }
+  const chunks: Buffer[] = [];
+  let size = 0;
+  request.on("data", (chunk: Buffer) => {
+    size += chunk.length;
+    if (size > MAX_REQUEST_BYTES) {
+      sendJson(response, 413, { ok: false, error: "頼みが大きすぎます" });
+      request.destroy();
+      return;
+    }
+    chunks.push(chunk);
+  });
+  request.on("end", () => {
+    if (size > MAX_REQUEST_BYTES) return;
+    const think = core.parseRestart(Buffer.concat(chunks).toString("utf8"));
+    if (think === null) {
+      sendJson(response, 400, { ok: false, error: `持ち時間は 1〜${core.MAX_THINK_SECONDS} 秒か ci にしてください` });
+      return;
+    }
+    try {
+      writeRestart(controlPath, think);
+    } catch (error) {
+      console.error(`エラー: 打ち直しの頼みを書けません: ${(error as Error).message}`);
+      sendJson(response, 500, { ok: false, error: "打ち直しの頼みを書けませんでした" });
+      return;
+    }
+    sendJson(response, 202, { ok: true, think });
+  });
+}
+
+/**
+ * サーバーを作る。止めるときは、返した stop を呼ぶ (見張りを止め、つながっている相手を切る)。
+ * controlPath (打ち直しの頼みのファイル) を渡したときだけ、ページからの打ち直しを受け付ける。
+ */
+export function createServer(
+  progressPath: string,
+  controlPath: string | null = null,
+): { server: http.Server; stop: () => void } {
   const sockets = new Set<Socket>();
-  let latest = JSON.stringify(core.message([]));
+  // ページに、打ち直しを受け付けるかと、持ち時間の上限も知らせる
+  const extra = { canRestart: controlPath !== null, maxThinkSeconds: core.MAX_THINK_SECONDS };
+  let latest = JSON.stringify({ ...core.message([]), ...extra });
 
   const server = http.createServer((request, response) => {
     const headers = { "Cache-Control": "no-store" };
@@ -103,6 +191,10 @@ export function createServer(progressPath: string): { server: http.Server; stop:
       return;
     }
     const url = request.url ?? "";
+    if (url === "/api/restart" && controlPath !== null) {
+      handleRestart(request, response, controlPath);
+      return;
+    }
     const entry = Object.hasOwn(FILES, url) ? FILES[url] : null;
     if (entry === null) {
       response.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" }).end("not found\n");
@@ -136,7 +228,7 @@ export function createServer(progressPath: string): { server: http.Server; stop:
   });
 
   const timer = follow(progressPath, (events) => {
-    latest = JSON.stringify(core.message(events));
+    latest = JSON.stringify({ ...core.message(events), ...extra });
     const frame = core.textFrame(latest);
     for (const socket of sockets) socket.write(frame);
   });
@@ -150,13 +242,13 @@ export function createServer(progressPath: string): { server: http.Server; stop:
 }
 
 function main(argv: readonly string[]): number {
-  const [progressPath, portText = String(DEFAULT_PORT)] = argv;
+  const [progressPath, portText = String(DEFAULT_PORT), controlPath] = argv;
   const port = Number(portText);
-  if (!progressPath || argv.length > 2 || !Number.isInteger(port) || port < 1 || port > 65535) {
-    console.error("使い方: node league/live_server.mts <進み具合のファイル> [ポート]");
+  if (!progressPath || argv.length > 3 || !Number.isInteger(port) || port < 1 || port > 65535) {
+    console.error("使い方: node league/live_server.mts <進み具合のファイル> [ポート] [打ち直しの頼みのファイル]");
     return 64;
   }
-  const { server, stop } = createServer(progressPath);
+  const { server, stop } = createServer(progressPath, controlPath ?? null);
   server.on("error", (error: Error) => {
     console.error(`エラー: ポート ${port} でサーバーを立てられません: ${error.message}`);
     process.exit(1);

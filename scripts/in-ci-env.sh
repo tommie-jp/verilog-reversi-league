@@ -36,9 +36,16 @@ echo "== CI と同じ道具の Docker イメージを用意する ($IMAGE)"
 docker build --quiet --tag "$IMAGE" docker/ >/dev/null ||
     die "Docker イメージを作れません。docker が動いているか、ネットワークにつながっているかを確かめてください"
 
+# 環境変数 CONTAINER_NAME があれば、コンテナにその名前を付ける (scripts/battle.sh が、打ち直すときに止めるのに使う)
+name_option=()
+if [[ -n "${CONTAINER_NAME:-}" ]]; then
+    [[ "$CONTAINER_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$ ]] || die "CONTAINER_NAME の形が違います: $CONTAINER_NAME"
+    name_option=(--name "$CONTAINER_NAME")
+fi
+
 # bash -c の中の "$@" は、コンテナの中で展開する
 # shellcheck disable=SC2016
-docker run --rm --init --network none \
+docker run --rm --init --network none "${name_option[@]}" \
     --user "$(id -u):$(id -g)" \
     --env ME="$id" --env HOME=/tmp --env BUILD_DIR="$CI_BUILD_DIR" --env IN_CI_ENV=1 --env TZ="$(host_timezone)" \
     --volume "$PWD:/work" --workdir /work \
