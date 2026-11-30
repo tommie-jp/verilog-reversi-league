@@ -3,8 +3,17 @@
 import type { Color, GameSnapshot } from "../shared/progress.ts";
 
 /** 音の選び方。メニューの「声」で、イベント (開始・終了) ごとに選ぶ。 */
-export const SOUND_CHOICES = ["chime", "zundamon-amaama"] as const;
+// 声の名前は、声のファイルの名前 (src/assets/<イベント>-<声>.wav) と同じ。声を足すときは、scripts/make-voice.sh にも足す
+export const SOUND_CHOICES = ["chime", "zundamon-amaama", "metan-normal", "metan-amaama", "hau-normal"] as const;
 export type SoundChoice = (typeof SOUND_CHOICES)[number];
+/** メニューに出す名前。 */
+export const SOUND_LABELS: Readonly<Record<SoundChoice, string>> = {
+  chime: "チャイム",
+  "zundamon-amaama": "ずんだもん（あまあま）",
+  "metan-normal": "四国めたん（ノーマル）",
+  "metan-amaama": "四国めたん（あまあま）",
+  "hau-normal": "雨晴はう（ノーマル）",
+};
 export const DEFAULT_SOUND_CHOICE: SoundChoice = "chime";
 
 /** 声を選べるイベント。石の音 (黒の手・白の手) は 1 秒ごとに鳴るので、声にしない。 */

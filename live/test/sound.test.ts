@@ -1,7 +1,9 @@
 // 進み具合のページの、鳴らす音を決める所 (src/soundPlan.ts) の試験。npm test (node --test) で動かす。
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import test from "node:test";
-import { hear, mergeRepeats, parseSoundChoice, parseSoundChoices, soundCues } from "../src/soundPlan.ts";
+import { hear, mergeRepeats, parseSoundChoice, parseSoundChoices, SOUND_CHOICES, SOUND_LABELS, soundCues, VOICED_EVENTS } from "../src/soundPlan.ts";
 import type { SoundGame } from "../src/soundPlan.ts";
 
 function game(state: SoundGame["state"], number: number, toMove: SoundGame["toMove"] = "black", black = "a/x", white = "a/y"): SoundGame {
@@ -93,4 +95,23 @@ test("イベントごとの保存が無ければ、前の版の選び方 (開始
   assert.deepEqual(inherited, { start: "zundamon-amaama", end: "zundamon-amaama" });
   assert.deepEqual(partly, { start: "chime", end: "zundamon-amaama" });
   assert.deepEqual(nothing, { start: "chime", end: "chime" });
+});
+
+test("選べる声は 4 つあり、どれも名前を持つ", () => {
+  const voices = SOUND_CHOICES.filter((choice) => choice !== "chime");
+
+  assert.deepEqual(voices, ["zundamon-amaama", "metan-normal", "metan-amaama", "hau-normal"]);
+  for (const choice of SOUND_CHOICES) assert.ok(SOUND_LABELS[choice].length > 0, choice);
+  assert.equal(parseSoundChoice("metan-amaama"), "metan-amaama");
+});
+
+test("選べる声には、開始と終了の声のファイルがある", () => {
+  const assets = path.resolve(import.meta.dirname, "..", "src", "assets");
+
+  for (const choice of SOUND_CHOICES.filter((each) => each !== "chime")) {
+    for (const event of VOICED_EVENTS) {
+      const file = path.join(assets, `${event}-${choice}.wav`);
+      assert.ok(fs.existsSync(file), `${file} が無い`);
+    }
+  }
 });

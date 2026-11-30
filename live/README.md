@@ -3,7 +3,7 @@
 `scripts/battle.sh` で手元で打っている対局を、ブラウザで見るページ。
 局ごとの盤・1 手の持ち時間の残り・優勢ゲージ・推定終了時刻が、手が進むたびに書き換わる。
 ページから持ち時間を選んで打ち直せ、ゲーム開始・黒の手・白の手・終了で音が鳴る。
-ゲーム開始の音と終了の音は、左上のメニュー (☰) の「声」で、それぞれチャイムか声 (VOICEVOX:ずんだもん の「開始します」「終了しました」) を選べる。
+ゲーム開始の音と終了の音は、左上のメニュー (☰) の「声」で、それぞれチャイムか声 (VOICEVOX のキャラクターの「開始します」「終了しました」) を選べる。
 見出しは「Verilog Reversi League（ローカル実行）」で、その下に対局を動かしている PC の情報
 (PC 名・CPU・BogoMIPS・メモリ・OS) を出す。順位表のサイト (公式の結果) と取り違えないように、ローカル実行であることを目立たせる。
 
@@ -15,7 +15,7 @@
 | --- | --- |
 | `index.html` | ページ。Vite の入口 |
 | `src/` | ブラウザの側 (TypeScript)。`main.ts` が WebSocket でつなぎ、`view.ts` が描き、`sound.ts` が鳴らし、`control.ts` が打ち直しを頼む。`soundPlan.ts` が鳴らす音を決め、`menu.ts` がメニューを閉じる |
-| `src/assets/` | 声のファイル (`start-zundamon-amaama.wav`・`end-zundamon-amaama.wav`)。`scripts/make-voice.sh` で作る |
+| `src/assets/` | 声のファイル (`<start か end>-<声>.wav`)。`scripts/make-voice.sh` で作る |
 | `src/style.css` | このページの見た目。順位表のサイトの見た目 (`../league/site.css`) に足す |
 | `server/` | Node のサーバー (TypeScript のまま実行する)。`dist/` を配り、`/ws` (WebSocket) と `/api/restart` (打ち直し) を持つ。`host.ts` が PC の情報を集める |
 | `shared/` | サーバーとブラウザの両方が使う型 (`progress.ts`) と版 (`appVersion.ts`) |
@@ -64,18 +64,30 @@ node server/main.ts <進み具合のファイル> [ポート] [打ち直しの�
 | --- | --- | --- |
 | チャイム (最初はこちら) | ド・ミ・ソ | ド・ミ・ソ・高いド |
 | ずんだもん（あまあま） | 「開始します」の声 | 「終了しました」の声 |
+| 四国めたん（ノーマル） | 同じ | 同じ |
+| 四国めたん（あまあま） | 同じ | 同じ |
+| 雨晴はう（ノーマル） | 同じ | 同じ |
 
 - 音は「音を出す」を押してあるときだけ鳴る。メニューで選ぶと、選んだ音を試しに 1 度鳴らす
 - いくつかの局が同時に始まっても・終わっても、開始の音・終了の音は 1 度だけ鳴らす。
   声が鳴っている間に次の声が来たら、鳴り終わってから続けて鳴らす (3 秒より先になる分は鳴らさない)
 - 声のファイルを読み込めないときは、メニューに理由を出して、チャイムを鳴らす
 
-声のファイル (`src/assets/` の 2 つ) は、[VOICEVOX](https://voicevox.hiroshiba.jp/) のずんだもん (あまあま) で作った。
-クレジットは **VOICEVOX:ずんだもん**。ページのメニューにも出している。
-この声のファイルを使うときは、[VOICEVOX の利用規約](https://voicevox.hiroshiba.jp/term/)と
-[ずんだもんの音源の利用規約](https://zunko.jp/con_ongen_kiyaku.html)に従い、同じクレジットを見える所に書くこと。
+声のファイル (`src/assets/`) は、[VOICEVOX](https://voicevox.hiroshiba.jp/) で作った。
+クレジットは **VOICEVOX:ずんだもん、VOICEVOX:四国めたん、VOICEVOX:雨晴はう**。ページのメニューにも出している。
+この声のファイルを使うときは、VOICEVOX とキャラクターごとの利用規約に従い、同じクレジットを見える所に書くこと。
 
-作り直すとき (言葉や声を変えるときは、スクリプトの頭の値を変える):
+| 声 | 利用規約 |
+| --- | --- |
+| VOICEVOX (どの声にも当てはまる) | [VOICEVOX の利用規約](https://voicevox.hiroshiba.jp/term/) |
+| ずんだもん・四国めたん | [音源の利用規約](https://zunko.jp/con_ongen_kiyaku.html) |
+| 雨晴はう | [雨晴はうの利用規約](https://amehau.com/?page_id=225) |
+
+声を足すときは、キャラクターの利用規約を先に読む。合成した音声の二次配布を禁じている声は、
+このリポジトリ (公開) に声のファイルを置けないので、足さない。足せる声なら、`scripts/make-voice.sh` の `VOICES` と、
+`src/soundPlan.ts` の `SOUND_CHOICES`・`SOUND_LABELS` に足し、メニューと README のクレジットにも書く。
+
+作り直すとき (言葉や声を変えるときは、スクリプトの頭の `VOICES` と `TEXTS` を変える):
 
 ```bash
 live/scripts/make-voice.sh    # 最初の 1 回は、エンジンのイメージ (約 2 GB) を取ってくる
