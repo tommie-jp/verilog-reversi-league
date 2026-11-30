@@ -83,7 +83,7 @@ class RefereeTest(unittest.TestCase):
         self.assertEqual(result.times_us, [None] * len(result.moves))
 
     def test_times_come_from_the_time_pipe(self) -> None:
-        # テストベンチは、返事までのクロック数を RUP_TIME_FD の口に書いてから返事を出す
+        # テストベンチは、考える時間のクロック数を RUP_TIME_FD の口に書いてから返事を出す
         clocked = program(
             """
             import os
