@@ -210,21 +210,65 @@ def winner_text(game: dict[str, Any], kinds: dict[str, str], repo: str) -> str:
     return player_link(game[game["winner"]], kinds[game[game["winner"]]], repo)
 
 
+US_PER_MS = 1_000
+US_PER_S = 1_000_000
+NO_TIME = "—"
+
+
+def _three_digits(value: float) -> str:
+    """有効数字 3 桁ほどで表す (1.08・12.3・123)。"""
+    for limit, digits in ((10, 2), (100, 1)):
+        if round(value, digits) < limit:
+            return f"{value:.{digits}f}"
+    return f"{value:.0f}"
+
+
+def format_time(time_us: int | None) -> str:
+    """1 手の時間を、桁に合う単位で表す (516 µs・1.08 ms・12.3 s)。測っていない手は NO_TIME。"""
+    if time_us is None:
+        return NO_TIME
+    if time_us < US_PER_MS:
+        return f"{time_us} µs"
+    if round(time_us / US_PER_MS) < US_PER_MS:
+        return f"{_three_digits(time_us / US_PER_MS)} ms"
+    return f"{_three_digits(time_us / US_PER_S)} s"
+
+
+def side_times(times: list[int | None]) -> str:
+    """片方の手番の時間のまとめ。測った手が無ければ NO_TIME。"""
+    measured = [time for time in times if time is not None]
+    if not measured:
+        return NO_TIME
+    return f"合計 {format_time(sum(measured))}・最長 {format_time(max(measured))}"
+
+
 def kifu_cell(game: dict[str, Any]) -> str:
     """棋譜を開いて見る欄。
 
     再生の盤 (replay.js が data-moves から作る)、1 手ずつの並び (黒・白の印つき。押すとその局面に飛ぶ)、
-    パスを除いた続け書きの文字列。
+    パスを除いた続け書きの文字列。時間のある回 (version 3) は、手ごとの時間と、黒・白の合計と最長も出す。
+    再生は手だけを使い、時間は使わない。
     """
+    times: list[int | None] | None = game.get("times_us")
     items = "".join(
-        f'<li class="{"b" if i % 2 == 0 else "w"}" data-ply="{i + 1}"><i></i>{escape("パス" if move == "pass" else move)}</li>'
+        f'<li class="{"b" if i % 2 == 0 else "w"}" data-ply="{i + 1}"><i></i>{escape("パス" if move == "pass" else move)}'
+        + (f'<span class="t">{escape(format_time(times[i]))}</span>' if times is not None else "")
+        + "</li>"
         for i, move in enumerate(game["moves"])
     )
     text = "".join(move for move in game["moves"] if move != "pass")
+    summary = (
+        f'<p class="kifu-times">時間: <span>黒 {escape(side_times(times[0::2]))}</span> / '
+        f'<span>白 {escape(side_times(times[1::2]))}</span></p>'
+        if times is not None
+        else ""
+    )
+    list_class = ' class="has-times"' if times is not None else ""
     return (
         f'<details class="kifu"><summary>棋譜 ({len(game["moves"])} 手)</summary><div class="kifu-body">'
         f'<div class="replay" data-moves="{escape(" ".join(game["moves"]))}"></div>'
-        f'<div class="kifu-list"><ol>{items}</ol><p class="kifu-text"><code>{escape(text)}</code></p></div>'
+        f'<div class="kifu-list">{summary}<ol{list_class}>{items}</ol>'
+        f'<p class="kifu-text"><code>{escape(text)}</code></p></div>'
         "</div></details>"
     )
 
@@ -250,6 +294,8 @@ def games_section(results: Results, repo: str, title: str = "対局の一覧") -
     has_moves = results["version"] >= 2
     extras = [kifu_cell(game) for game in results["games"]] if has_moves else None
     note = "棋譜は各局の下の「棋譜」を開くと見られる。手数にはパスを含み、続け書きの棋譜はパスを除いたもの。"
+    if results["version"] >= 3:
+        note += "手の横の数字は、返事までの時間 (Tang Nano 9K の 27 MHz のクロックで数えたもの)。参考の相手は測らない (—)。"
     return "\n".join(
         [
             f"<h2>{escape(title)}</h2>",

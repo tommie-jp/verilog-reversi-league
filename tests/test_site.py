@@ -8,6 +8,7 @@ from pathlib import Path
 from league.history import add_round, empty_history, make_round
 from league.site import (
     format_date,
+    format_time,
     head_to_head,
     ranking,
     render_history,
@@ -137,6 +138,57 @@ class RenderTest(unittest.TestCase):
         self.assertIn(f'<div class="replay" data-moves="{moves}">', page)
         self.assertIn('<script src="replay.js" defer></script>', page)
         self.assertIn("パス", page)
+
+    def test_time_is_shown_in_a_unit_that_fits(self) -> None:
+        cases = {
+            0: "0 µs",
+            516: "516 µs",
+            999: "999 µs",
+            1000: "1.00 ms",
+            1079: "1.08 ms",
+            12345: "12.3 ms",
+            123456: "123 ms",
+            999999: "1.00 s",
+            1_000_000: "1.00 s",
+            59_999_999: "60.0 s",
+            None: "—",
+        }
+        for time_us, text in cases.items():
+            with self.subTest(time_us=time_us):
+                self.assertEqual(format_time(time_us), text)
+
+    def timed_page(self) -> str:
+        """黒は時間のある CPU、白は時間を測らない参考の相手、の 1 局だけの回。"""
+        from tests.helpers import first_legal_game
+
+        results = copy.deepcopy(RESULTS)
+        results["version"] = 3
+        played = first_legal_game("alice/a", "ref/random", stop_after=4, reason="timeout")
+        played["times_us"] = [516, None, 1500, None]
+        results["games"] = [played]
+        return render_history(add_round(empty_history(), make_round(SHA, DATE, results)), REPO)
+
+    def test_each_move_shows_its_time(self) -> None:
+        page = self.timed_page()
+        self.assertIn('<span class="t">516 µs</span>', page)
+        self.assertIn('<span class="t">1.50 ms</span>', page)
+        self.assertIn('<span class="t">—</span>', page)
+        self.assertIn('<ol class="has-times">', page)
+
+    def test_record_shows_total_and_longest_time_of_each_side(self) -> None:
+        page = self.timed_page()
+        self.assertIn('<p class="kifu-times">時間: <span>黒 合計 2.02 ms・最長 1.50 ms</span> / <span>白 —</span></p>', page)
+
+    def test_version_2_record_shows_no_times(self) -> None:
+        from tests.helpers import first_legal_game
+
+        results = copy.deepcopy(RESULTS)
+        results["version"] = 2
+        results["games"] = [first_legal_game(g["black"], g["white"]) for g in RESULTS["games"]]
+        page = render_history(add_round(empty_history(), make_round(SHA, DATE, results)), REPO)
+        self.assertNotIn('class="t"', page)
+        self.assertNotIn("kifu-times", page)
+        self.assertIn("<ol>", page)
 
     def test_version_1_games_have_no_record(self) -> None:
         self.assertIn("棋譜を記録していない", render_history(history(), REPO))
