@@ -303,6 +303,15 @@ EOF
 expect_failure "match: 答えない CPU は違反で負ける" "違反で負けた局があります" \
     env MAX_CLOCKS=300000 scripts/match.sh -o ref/random v2
 expect_true "match: 時間切れと表に出る" grep -qF "| 時間切れ" "$work/out.log"
+# match.sh -s: 開始局面を変えて打つ。BO を受け取らない CPU とは打たせない
+printf 'f5d6\n' >"$work/openings.txt"
+expect_failure "match: BO を受け取らない CPU は、開始局面を変えて打てない" "BO を受け取れない" \
+    scripts/match.sh -s "$work/openings.txt" -o ref/random 01-verilog-legal-min
+printf 'f5a1\n' >"$work/bad-openings.txt"
+expect_failure "match: 合法でない開始局面は断る" "合法手ではありません" \
+    scripts/match.sh -s "$work/bad-openings.txt" -o ref/random 01-verilog-legal-min
+expect_failure "match: 開始局面のファイルが無ければ断る" "開始局面のファイルがありません" \
+    scripts/match.sh -s "$work/none.txt" -o ref/random 01-verilog-legal-min
 expect_failure "match: MAX_CLOCKS が数でなければ断る" "MAX_CLOCKS には正の整数" \
     env MAX_CLOCKS=abc scripts/match.sh -o ref/random v2
 

@@ -5,7 +5,9 @@ import textwrap
 import unittest
 
 from league.opponents import REFERENCE_OPPONENTS
-from league.referee import parse_depth, play_game
+from league.audit import replay
+from league.openings import OpeningError
+from league.referee import UnsupportedOpening, parse_depth, play_game
 
 
 def program(body: str) -> list[str]:
@@ -152,6 +154,44 @@ class RefereeTest(unittest.TestCase):
         slow = program("sys.exit(2)")
         result = play_game(slow, GREEDY)
         self.assertEqual((result.winner, result.reason), ("white", "timeout"))
+
+    def test_opening_starts_the_game_from_that_position(self) -> None:
+        opening = ["f5", "d6", "c3", "d3"]
+
+        result = play_game(GREEDY, RANDOM, opening=opening)
+
+        self.assertEqual(result.reason, "normal")
+        self.assertEqual(result.moves[:4], opening)
+        self.assertEqual(result.times_us[:4], [None] * 4)
+        self.assertEqual(result.depths[:4], [None] * 4)
+        # 棋譜は初期局面から打ち直せて、石の数が記録と合う
+        board, _ = replay(result.moves, "試験")
+        self.assertEqual((board.count("black"), board.count("white")), (result.black_discs, result.white_discs))
+
+    def test_opening_changes_the_game(self) -> None:
+        plain = play_game(GREEDY, GREEDY)
+        varied = play_game(GREEDY, GREEDY, opening=["f5", "d6", "c3", "d3"])
+
+        self.assertNotEqual(plain.moves, varied.moves)
+
+    def test_opening_needs_programs_that_take_board_lines(self) -> None:
+        # CA に BO を入れないプログラム
+        plain = program('''
+            if line == "CA": send(b"+CA PI VE CA SB SW MO PA EB EW ED\\r\\n")
+        ''')
+
+        with self.assertRaisesRegex(UnsupportedOpening, "BO を受け取れない"):
+            play_game(GREEDY, plain, opening=["f5", "d6"])
+
+    def test_opening_with_a_program_that_does_not_answer_is_an_error(self) -> None:
+        silent = program("pass")
+
+        with self.assertRaises(UnsupportedOpening):
+            play_game(GREEDY, silent, move_timeout_s=0.5, opening=["f5", "d6"])
+
+    def test_illegal_opening_is_rejected_before_starting(self) -> None:
+        with self.assertRaises(OpeningError):
+            play_game(GREEDY, RANDOM, opening=["a1", "d6"])
 
     def test_resign_loses(self) -> None:
         resigner = program('if line == "SB": send(b"EN\\r\\n")')
