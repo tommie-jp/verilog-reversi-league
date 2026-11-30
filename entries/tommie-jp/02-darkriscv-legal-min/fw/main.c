@@ -28,6 +28,7 @@
 #define STRIDE (BOARD_SIZE + 2)     // 壁を入れた盤の 1 行のマスの数
 #define CELLS (STRIDE * STRIDE)
 #define FIRST_CELL (STRIDE + 1)     // a1 の添え字
+#define LAST_CELL (CELLS - STRIDE - 2)  // h8 の添え字
 #define HEAD_LEN 4      // 行の頭から覚えておく文字数
 #define MAX_LINE_LEN 127
 #define BAD_LINE (-1)   // 改行が CR+LF でない行
@@ -126,23 +127,26 @@ static int run_length(const uint8_t *square, int step, uint8_t mover, uint8_t ot
     return *p == mover ? count : 0;
 }
 
+// 空きマス square に mover が打てるか。空きマスであることは、呼ぶ側が確かめる。
+// ほとんどの方向は、隣が相手の石でなく、すぐ次の方向に進む。そこを速くするため、8 方向を書き下す:
+// 添え字の差が定数になって表 (DIR_STEP) を読まずに済み、よくある側の分岐がまっすぐ進む
+#define UNLIKELY(condition) __builtin_expect(!!(condition), 0)
+#define FLIPS(step) (UNLIKELY(square[step] == other) && run_length(square, (step), mover, other) > 0)
 static int is_legal(const uint8_t *square, uint8_t mover, uint8_t other) {
-    if (*square != EMPTY) {
-        return 0;
-    }
-    for (int dir = 0; dir < DIRECTIONS; dir++) {
-        if (run_length(square, DIR_STEP[dir], mover, other) > 0) {
-            return 1;
-        }
-    }
-    return 0;
+    return FLIPS(1) || FLIPS(-1) || FLIPS(STRIDE) || FLIPS(-STRIDE) ||
+           FLIPS(STRIDE + 1) || FLIPS(STRIDE - 1) || FLIPS(-STRIDE + 1) || FLIPS(-STRIDE - 1);
 }
+#undef FLIPS
 
 // square に mover の石を置き、挟んだ石を返す
 static void play(uint8_t *square, uint8_t mover) {
     uint8_t other = (uint8_t)(MINE + THEIRS - mover);
     for (int dir = 0; dir < DIRECTIONS; dir++) {
         int step = DIR_STEP[dir];
+        // 隣が相手の石の方向だけ、その先をたどる (関数を呼ぶ回数を減らす)
+        if (square[step] != other) {
+            continue;
+        }
         uint8_t *p = square;
         for (int count = run_length(square, step, mover, other); count > 0; count--) {
             p += step;
@@ -154,18 +158,22 @@ static void play(uint8_t *square, uint8_t mover) {
 
 // 自分の手を決めて打ち、MOxy か PA を送る。マスの番号の小さい順 (a1, b1, ..., h8) に調べる
 static void think_and_reply(void) {
-    uint8_t *square = &board[FIRST_CELL];
-    for (int row = 0; row < BOARD_SIZE; row++) {
-        for (int col = 0; col < BOARD_SIZE; col++) {
-            if (is_legal(square, MINE, THEIRS)) {
-                play(square, MINE);
-                char line[5] = {'M', 'O', (char)('a' + col), (char)('1' + row), 0};
-                send_line(line);
-                return;
-            }
-            square++;
+    for (uint8_t *square = &board[FIRST_CELL]; square <= &board[LAST_CELL]; square++) {
+        // 石のあるマスと、行の間の壁は、ここで飛ばす
+        if (*square != EMPTY || !is_legal(square, MINE, THEIRS)) {
+            continue;
         }
-        square += STRIDE - BOARD_SIZE;  // 行の終わりの壁と、次の行の頭の壁を飛ばす
+        play(square, MINE);
+        // 添え字から列と行に戻す。割り算の命令が無いので、1 行分ずつ引く (打つ手が決まった 1 回だけ)
+        int col = (int)(square - &board[FIRST_CELL]);
+        int row = 0;
+        while (col >= STRIDE) {
+            col -= STRIDE;
+            row++;
+        }
+        char line[5] = {'M', 'O', (char)('a' + col), (char)('1' + row), 0};
+        send_line(line);
+        return;
     }
     send_line("PA");
 }
