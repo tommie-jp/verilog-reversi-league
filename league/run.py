@@ -92,20 +92,27 @@ def both_colors(a: Contestant, b: Contestant) -> list[Pair]:
 def challenge_pairs(
     challengers: list[Contestant], opponents: list[Contestant], among_challengers: bool = False
 ) -> list[Pair]:
-    """挑戦する CPU と相手の全員。among_challengers なら、挑戦する CPU どうしの各組も足す。"""
-    pairs = [
+    """挑戦する CPU と相手の全員。among_challengers なら、挑戦する CPU どうしの各組も足す。
+
+    挑戦する CPU どうしの組は先に打つ。両方が考えるので一番長くかかり、
+    先に始めたほうが全体が早く終わるうえ、気になる局の結果も早く出る。
+    その中でも、後に並ぶ CPU (たいてい新しく作ったもの) どうしの組を先にする。
+    """
+    pairs: list[Pair] = []
+    if among_challengers:
+        latest_first = challengers[::-1]
+        pairs += [
+            pair
+            for i, challenger in enumerate(latest_first)
+            for other in latest_first[i + 1 :]
+            for pair in both_colors(challenger, other)
+        ]
+    pairs += [
         pair
         for challenger in challengers
         for opponent in opponents
         for pair in both_colors(challenger, opponent)
     ]
-    if among_challengers:
-        pairs += [
-            pair
-            for i, challenger in enumerate(challengers)
-            for other in challengers[i + 1 :]
-            for pair in both_colors(challenger, other)
-        ]
     return pairs
 
 
