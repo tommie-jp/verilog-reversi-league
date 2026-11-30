@@ -10,7 +10,7 @@ OBJCOPY := $(CROSS)objcopy
 OBJDUMP := $(CROSS)objdump
 
 # -fno-tree-loop-distribute-patterns: ループを memset の呼び出しに置き換えさせない (標準ライブラリが無いため)
-CFLAGS  := -march=rv32i -mabi=ilp32 -Os -g -ffreestanding -nostdlib -Wall -Wextra -Werror \
+CFLAGS  := -march=rv32i -mabi=ilp32 -Os -ffreestanding -nostdlib -Wall -Wextra -Werror \
            -fno-tree-loop-distribute-patterns
 LDFLAGS := -T link.ld -Wl,--gc-sections -Wl,--no-warn-rwx-segments
 
