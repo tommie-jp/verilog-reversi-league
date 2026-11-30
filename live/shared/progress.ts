@@ -53,8 +53,20 @@ export interface Progress {
   readonly settings: Settings;
 }
 
+/** 対局を動かしている PC の情報。 */
+export interface HostInfo {
+  readonly name: string; // PC 名
+  readonly cpu: string; // CPU の型番
+  readonly cores: number; // 論理 CPU の数
+  readonly bogomips: number | null; // Linux の /proc/cpuinfo から。読めなければ null
+  readonly memoryBytes: number;
+  readonly os: string;
+}
+
 /** WebSocket でブラウザへ送る中身。 */
 export interface Message extends Progress {
+  // 対局を動かしている PC
+  readonly host: HostInfo;
   // 打ち直しを受け付けるか (scripts/battle.sh から立てたときだけ)
   readonly canRestart: boolean;
   readonly maxThinkSeconds: number;

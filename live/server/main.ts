@@ -16,6 +16,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Message } from "../shared/progress.ts";
 import * as core from "./core.ts";
+import { hostInfo } from "./host.ts";
 import { handleRestart, isLocalPage } from "./restart.ts";
 import { loadStaticSite } from "./static.ts";
 import { follow } from "./watch.ts";
@@ -40,11 +41,13 @@ export function createServer(progressPath: string, options: ServerOptions = {}):
   const controlPath = options.controlPath ?? null;
   const site = loadStaticSite(options.distDir ?? DEFAULT_DIST);
   const sockets = new Set<Socket>();
+  const host = hostInfo();
   const toMessage = (events: readonly core.ProgressEvent[]): Message => ({
     ...core.message(events),
     canRestart: controlPath !== null,
     maxThinkSeconds: core.MAX_THINK_SECONDS,
     pageHash: site?.pageHash ?? "",
+    host,
   });
   let latest = JSON.stringify(toMessage([]));
 

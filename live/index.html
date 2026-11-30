@@ -5,11 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <!-- ページの版。サーバーが配るときに埋める (開いたままのページが、サーバーが新しくなったかを知るのに使う) -->
     <meta name="live-page-hash" content="__PAGE_HASH__" />
-    <title>対局の進み具合</title>
+    <title>対局の進み具合 | Verilog Reversi League（ローカル実行）</title>
     <script type="module" src="/src/main.ts"></script>
   </head>
   <body>
     <main class="wrap">
+      <h1 class="live-title">Verilog Reversi League<span class="live-local">（ローカル実行）</span></h1>
+      <p class="live-host" id="live-host"></p>
       <h2>対局の進み具合 <span class="live-version" id="live-version"></span></h2>
       <p class="meta" id="live-summary">つなぐところ</p>
       <p class="note" id="live-status"></p>
