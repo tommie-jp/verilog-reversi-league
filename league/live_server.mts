@@ -43,7 +43,7 @@ const PAGE = `<!doctype html>
 </head>
 <body>
 <main class="wrap">
-<h2>対局の進み具合</h2>
+<h2>対局の進み具合 <span class="live-version">ver__DISPLAY_VERSION__</span></h2>
 <p class="meta" id="live-summary">つなぐところ</p>
 <p class="note" id="live-status"></p>
 <p><button type="button" class="live-sound" id="live-sound" aria-pressed="false">🔇 音を出す</button></p>
@@ -70,6 +70,20 @@ const PAGE = `<!doctype html>
 </html>
 `;
 
+// 人が見る版 (ページの見出しの横に出す)。ページ・サーバー・部品を変えて出すたびに、最後の数字を 1 つ増やす
+const DISPLAY_VERSION_FILE = "live_version.txt";
+const DISPLAY_VERSION_PATTERN = /^\d+\.\d+\.\d+$/;
+
+/** 人が見る版を読む。形が違えば "?" にする (ページは出す)。 */
+function displayVersion(): string {
+  try {
+    const text = fs.readFileSync(path.join(HERE, DISPLAY_VERSION_FILE), "utf8").trim();
+    return DISPLAY_VERSION_PATTERN.test(text) ? text : "?";
+  } catch {
+    return "?";
+  }
+}
+
 /**
  * ページの版。ページと部品 (CSS・JavaScript) の中身から作る。開いたままのページは、WebSocket でつなぎ直しても
  * HTML と JavaScript は古いまま (新しい欄が出ない) なので、ページに埋めた版とサーバーの版が違えば、ページが自分で読み直す。
@@ -77,6 +91,7 @@ const PAGE = `<!doctype html>
 function pageVersion(): string {
   const hash = crypto.createHash("sha1").update(PAGE);
   for (const entry of Object.values(FILES)) hash.update(fs.readFileSync(path.join(HERE, entry.file)));
+  hash.update(displayVersion());
   return hash.digest("hex").slice(0, 12);
 }
 
@@ -194,6 +209,7 @@ export function createServer(
   const sockets = new Set<Socket>();
   // ページに、打ち直しを受け付けるかと、持ち時間の上限も知らせる
   const version = pageVersion();
+  const shownVersion = displayVersion();
   const extra = { canRestart: controlPath !== null, maxThinkSeconds: core.MAX_THINK_SECONDS, version };
   let latest = JSON.stringify({ ...core.message([]), ...extra });
 
@@ -202,7 +218,7 @@ export function createServer(
     if (request.url === "/") {
       response
         .writeHead(200, { ...headers, "Content-Type": "text/html; charset=utf-8" })
-        .end(PAGE.replace("__VERSION__", version));
+        .end(PAGE.replace("__VERSION__", version).replace("__DISPLAY_VERSION__", shownVersion));
       return;
     }
     const url = request.url ?? "";

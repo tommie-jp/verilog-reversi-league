@@ -195,6 +195,10 @@ test("ページと部品を返し、決まった道のほかは 404", async (t: 
   assert.match(html, /live_page\.js/);
   // ページには、サーバーの版を埋める (サーバーが新しくなったら、開いたままのページが読み直すのに使う)
   assert.match(html, /<meta name="live-version" content="[0-9a-f]{12}">/);
+  // 見出しの横に、人が見る版 (league/live_version.txt) を出す
+  const shown = fs.readFileSync(new URL("../../league/live_version.txt", import.meta.url), "utf8").trim();
+  assert.match(shown, /^\d+\.\d+\.\d+$/);
+  assert.ok(html.includes(`ver${shown}`));
   assert.equal((await fetch(`http://127.0.0.1:${port}/replay.js`)).status, 200);
   assert.equal((await fetch(`http://127.0.0.1:${port}/progress.jsonl`)).status, 404);
   assert.equal((await fetch(`http://127.0.0.1:${port}/..%2Fsite.py`)).status, 404);
