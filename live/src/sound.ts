@@ -1,9 +1,22 @@
 // 音: ゲーム開始・黒の手・白の手・終了で鳴らす。チャイムと石の音は、音のファイルを使わず Web Audio で作る。
 // ゲーム開始の音と終了の音は、メニューの「声」で、それぞれチャイムか声 (VOICEVOX のキャラクターの「開始します」「終了しました」) を選べる。
+// どの音も、メニューの「音量」のスライダーで決めた大きさで鳴らす (すべての音を 1 つの音量のつまみに通す)。
 // ブラウザは人が操作するまで音を出させないので、「音を出す」のボタンを押してから鳴る (押すと切り替わる)。
 // つないだ直後に届く「いまの様子」では鳴らさず、そのあと変わった所 (局が始まった・手が進んだ・終わった) で鳴らす。
 import type { Color, GameSnapshot } from "../shared/progress.ts";
-import { hear, mergeRepeats, parseSoundChoice, parseSoundChoices, SOUND_CHOICES, SOUND_LABELS, soundCues, VOICED_EVENTS } from "./soundPlan.ts";
+import {
+  DEFAULT_VOLUME,
+  hear,
+  mergeRepeats,
+  parseSoundChoice,
+  parseSoundChoices,
+  parseVolume,
+  SOUND_CHOICES,
+  SOUND_LABELS,
+  soundCues,
+  VOICED_EVENTS,
+  volumeGain,
+} from "./soundPlan.ts";
 import type { Cue, HeardGames, SoundChoice, SoundChoices, VoicedEvent } from "./soundPlan.ts";
 
 const SOUND_KEY = "live-sound-on";
@@ -11,6 +24,8 @@ const SOUND_KEY = "live-sound-on";
 const CHOICE_KEYS: Readonly<Record<VoicedEvent, string>> = { start: "live-sound-start", end: "live-sound-end" };
 // 前の版 (開始と終了で共通の 1 つを選んでいた) が覚えた所。イベントごとの保存が無いときに引き継ぐ
 const LEGACY_CHOICE_KEY = "live-start-sound";
+// 音量 (%) を覚える所
+const VOLUME_KEY = "live-sound-volume";
 const SOUND_VOLUME = 0.18;
 const VOICE_VOLUME = 0.9;
 // 前の声が終わるのを待って鳴らす声は、この秒数より先になるなら鳴らさない (声が溜まり続けないように)
@@ -23,6 +38,9 @@ const START_NOTES = [523.25, 659.25, 783.99]; // ド・ミ・ソ
 const END_NOTES = [523.25, 659.25, 783.99, 1046.5]; // ド・ミ・ソ・高いド
 
 let audio: AudioContext | null = null;
+// すべての音を通す、音量のつまみ。audio と一緒に作る
+let master: GainNode | null = null;
+let volume = DEFAULT_VOLUME;
 let soundOn = false;
 // 局ごとの、前に見た様子 (鳴らすかどうかを決めるのに使う)。null なら、まだ 1 度も見ていない
 let heard: HeardGames | null = null;
@@ -51,6 +69,23 @@ function saveSetting(key: string, value: string): void {
   } catch {
     // 保存できなくても、このページの間は切り替わる
   }
+}
+
+/** 音を鳴らす仕組み (AudioContext) と音量のつまみを、まだ無ければ作る。 */
+function openAudio(): AudioContext {
+  const context = audio ?? new AudioContext();
+  audio = context;
+  if (master === null) {
+    master = context.createGain();
+    master.gain.value = volumeGain(volume);
+    master.connect(context.destination);
+  }
+  return context;
+}
+
+/** 音の出口。音量のつまみがあればそこへ、無ければそのままスピーカーへ。 */
+function outputOf(context: AudioContext): AudioNode {
+  return master ?? context.destination;
 }
 
 function voiceKey(event: VoicedEvent, choice: SoundChoice): string {
@@ -99,7 +134,7 @@ function speak(context: AudioContext, buffer: AudioBuffer): void {
   const gain = context.createGain();
   source.buffer = buffer;
   gain.gain.value = VOICE_VOLUME;
-  source.connect(gain).connect(context.destination);
+  source.connect(gain).connect(outputOf(context));
   source.start(startAt);
   voiceEndsAt = startAt + buffer.duration;
 }
@@ -114,7 +149,7 @@ function tone(context: AudioContext, frequency: number, start: number, duration:
   gain.gain.setValueAtTime(0.0001, now);
   gain.gain.exponentialRampToValueAtTime(volume, now + 0.01);
   gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
-  oscillator.connect(gain).connect(context.destination);
+  oscillator.connect(gain).connect(outputOf(context));
   oscillator.start(now);
   oscillator.stop(now + duration + 0.02);
 }
@@ -172,6 +207,22 @@ export function setUpSoundChoices(menu: HTMLElement, status: HTMLElement): void 
   });
 }
 
+/** メニューの「音量」のスライダーを用意する。動かすと音量が変わり、手を離すと試しに音を 1 つ鳴らす。 */
+export function setUpVolume(slider: HTMLInputElement, value: HTMLElement): void {
+  volume = parseVolume(readSetting(VOLUME_KEY));
+  slider.value = String(volume);
+  value.textContent = `${volume}%`;
+  slider.addEventListener("input", () => {
+    volume = parseVolume(slider.value);
+    value.textContent = `${volume}%`;
+    if (master !== null) master.gain.value = volumeGain(volume);
+  });
+  slider.addEventListener("change", () => {
+    saveSetting(VOLUME_KEY, String(volume));
+    play({ kind: "stone", color: "black" });
+  });
+}
+
 /** 「音を出す」のボタンを用意する。 */
 export function setUpSound(button: HTMLButtonElement): void {
   const show = (): void => {
@@ -183,8 +234,7 @@ export function setUpSound(button: HTMLButtonElement): void {
     saveSetting(SOUND_KEY, soundOn ? "1" : "0");
     if (soundOn) {
       try {
-        audio = audio ?? new AudioContext();
-        await audio.resume();
+        await openAudio().resume();
         void ensureVoice();
         play({ kind: "stone", color: "black" });
       } catch {
@@ -203,8 +253,7 @@ export function setUpSound(button: HTMLButtonElement): void {
     () => {
       if (!soundOn || audio !== null) return;
       try {
-        audio = new AudioContext();
-        void audio.resume();
+        void openAudio().resume();
         void ensureVoice();
       } catch {
         soundOn = false;

@@ -7,7 +7,7 @@ import type { GameSnapshot, HostInfo, Message, Settings } from "../shared/progre
 import { setUpControl, showControl } from "./control.ts";
 import { byId } from "./dom.ts";
 import { setUpMenu } from "./menu.ts";
-import { setUpSound, setUpSoundChoices, soundChanges } from "./sound.ts";
+import { setUpSound, setUpSoundChoices, setUpVolume, soundChanges } from "./sound.ts";
 import { hasSecondsCountdown, render, tickClocks } from "./view.ts";
 
 const RETRY_MS = 5000;
@@ -72,6 +72,7 @@ function connect(): void {
 byId<HTMLElement>("live-version").textContent = `ver${APP_VERSION}`;
 setUpSound(byId<HTMLButtonElement>("live-sound"));
 setUpSoundChoices(byId<HTMLElement>("live-sound-choices"), byId<HTMLElement>("live-sound-status"));
+setUpVolume(byId<HTMLInputElement>("live-volume"), byId<HTMLElement>("live-volume-value"));
 setUpMenu(byId<HTMLDetailsElement>("live-menu"));
 setUpControl();
 let lastTick = 0;

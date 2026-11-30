@@ -1,6 +1,6 @@
 {
   "name": "verilog-reversi-league-live",
-  "version": "0.0.10",
+  "version": "0.0.11",
   "private": true,
   "description": "手元の対局 (scripts/battle.sh) の進み具合のページ。Vite で作るページと、Node のサーバー",
   "type": "module",

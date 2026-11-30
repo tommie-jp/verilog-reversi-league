@@ -80,3 +80,20 @@ export function soundCues(before: HeardGames | null, next: readonly SoundGame[])
 export function mergeRepeats(cues: readonly Cue[]): Cue[] {
   return cues.filter((cue, i) => cue.kind === "stone" || cues.findIndex((other) => other.kind === cue.kind) === i);
 }
+
+/** 音量 (%) の最初の値と上限。メニューの「音量」のスライダーで変える。 */
+export const DEFAULT_VOLUME = 100;
+const MAX_VOLUME = 100;
+
+/** 保存してあった音量 (%) を読む。0〜100 の整数にし、保存が無いか読めなければ最初の値にする。 */
+export function parseVolume(value: string | null): number {
+  if (value === null || value.trim() === "") return DEFAULT_VOLUME;
+  const percent = Number(value);
+  if (!Number.isFinite(percent)) return DEFAULT_VOLUME;
+  return Math.min(MAX_VOLUME, Math.max(0, Math.round(percent)));
+}
+
+/** 音量 (%) を、音の大きさ (0〜1) にする。耳に聞こえる大きさとスライダーの動きを揃えるため、2 乗する。 */
+export function volumeGain(percent: number): number {
+  return (percent / MAX_VOLUME) ** 2;
+}
