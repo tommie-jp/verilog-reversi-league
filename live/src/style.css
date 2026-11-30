@@ -56,6 +56,7 @@
 .live-version { margin-left: 0.4rem; font-size: 0.8rem; font-weight: 400; opacity: 0.6; }
 
 /* 見出し。ローカル実行であることを目立たせる */
+.live-head { display: flex; align-items: flex-start; gap: 0.75rem; }
 .live-title { margin: 0 0 0.25rem; font-size: 1.6rem; }
 .live-local { margin-left: 0.25rem; padding: 0.05rem 0.5rem; border-radius: 6px; background: #c0392b; color: #fff; font-size: 1rem; vertical-align: middle; }
 .live-host { margin: 0 0 1rem; font-size: 0.85rem; opacity: 0.75; overflow-wrap: anywhere; }
@@ -104,3 +105,15 @@
   .live-card .is-flipping .rv-disc, .live-card .is-placed .rv-disc { animation: none; }
   .live-card .is-flipping::after { display: none; }
 }
+
+/* ハンバーガーメニュー (左上)。順位表のサイトの details の枠を消し、開いた中身を下に重ねる */
+.live-menu { position: relative; flex: none; margin: 0; border: none; background: none; }
+.live-menu > summary { padding: 0.2rem 0.6rem; border: 1px solid color-mix(in srgb, currentColor 30%, transparent); border-radius: 6px; font-size: 1.3rem; line-height: 1.2; list-style: none; }
+.live-menu > summary::-webkit-details-marker { display: none; }
+.live-menu[open] > summary { border-bottom: 1px solid color-mix(in srgb, currentColor 30%, transparent); }
+.live-menu-panel { position: absolute; left: 0; z-index: 10; width: max-content; max-width: min(20rem, calc(100vw - 32px)); margin-top: 0.4rem; padding: 0.75rem; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.2); }
+.live-menu-panel fieldset { margin: 0 0 0.5rem; padding: 0.4rem 0.75rem 0.6rem; border: 1px solid var(--line); border-radius: 6px; }
+.live-menu-panel legend { padding: 0 0.3rem; font-weight: 700; }
+.live-menu-panel label { display: block; padding: 0.15rem 0; cursor: pointer; }
+.live-menu-panel .note { margin: 0.3rem 0 0; font-size: 0.8rem; }
+.live-menu-panel .note:empty { display: none; }

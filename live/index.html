@@ -10,7 +10,22 @@
   </head>
   <body>
     <main class="wrap">
-      <h1 class="live-title">Verilog Reversi League<span class="live-local">（ローカル実行）</span></h1>
+      <div class="live-head">
+        <details class="live-menu" id="live-menu">
+          <summary aria-label="メニュー" title="メニュー">☰</summary>
+          <div class="live-menu-panel">
+            <fieldset id="live-start-sound">
+              <legend>声</legend>
+              <label><input type="radio" name="start-sound" value="chime" checked /> チャイム</label>
+              <label><input type="radio" name="start-sound" value="zundamon-amaama" /> ずんだもん（あまあま）</label>
+            </fieldset>
+            <p class="note">局が始まるときの音。「音を出す」を押してあるときに鳴る。</p>
+            <p class="note" id="live-start-sound-status" role="status"></p>
+            <p class="note">声のクレジット: VOICEVOX:ずんだもん</p>
+          </div>
+        </details>
+        <h1 class="live-title">Verilog Reversi League<span class="live-local">（ローカル実行）</span></h1>
+      </div>
       <p class="live-host" id="live-host"></p>
       <h2>対局の進み具合 <span class="live-version" id="live-version"></span></h2>
       <p class="meta" id="live-summary">つなぐところ</p>

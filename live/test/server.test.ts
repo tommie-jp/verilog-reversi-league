@@ -170,6 +170,7 @@ function startServer(
     fs.mkdirSync(path.join(distDir, "assets"), { recursive: true });
     fs.writeFileSync(path.join(distDir, "index.html"), TEST_INDEX);
     fs.writeFileSync(path.join(distDir, "assets", "app.js"), "console.log(1);");
+    fs.writeFileSync(path.join(distDir, "assets", "voice.wav"), "RIFF");
     fs.writeFileSync(path.join(distDir, ".secret"), "見せない");
     fs.writeFileSync(path.join(directory, "outside.txt"), "dist の外");
   }
@@ -227,6 +228,15 @@ test("dist/ のページと部品を返し、ページには版を埋める", as
   const asset = await fetch(`http://127.0.0.1:${port}/assets/app.js`);
   assert.equal(asset.status, 200);
   assert.match(asset.headers.get("content-type") ?? "", /javascript/);
+});
+
+test("声のファイル (.wav) は、音の種類で返す", async (t: TestContext) => {
+  const { port } = await startServer(t);
+
+  const voice = await fetch(`http://127.0.0.1:${port}/assets/voice.wav`);
+
+  assert.equal(voice.status, 200);
+  assert.equal(voice.headers.get("content-type"), "audio/wav");
 });
 
 test("dist/ の外・ドットで始まるファイル・無いファイルは返さない", async (t: TestContext) => {

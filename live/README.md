@@ -3,6 +3,7 @@
 `scripts/battle.sh` で手元で打っている対局を、ブラウザで見るページ。
 局ごとの盤・1 手の持ち時間の残り・優勢ゲージ・推定終了時刻が、手が進むたびに書き換わる。
 ページから持ち時間を選んで打ち直せ、ゲーム開始・黒の手・白の手・終了で音が鳴る。
+ゲーム開始の音は、左上のメニュー (☰) の「声」で、チャイムか「開始します」の声 (VOICEVOX:ずんだもん) を選べる。
 見出しは「Verilog Reversi League（ローカル実行）」で、その下に対局を動かしている PC の情報
 (PC 名・CPU・BogoMIPS・メモリ・OS) を出す。順位表のサイト (公式の結果) と取り違えないように、ローカル実行であることを目立たせる。
 
@@ -13,12 +14,14 @@
 | 置き場所 | 中身 |
 | --- | --- |
 | `index.html` | ページ。Vite の入口 |
-| `src/` | ブラウザの側 (TypeScript)。`main.ts` が WebSocket でつなぎ、`view.ts` が描き、`sound.ts` が鳴らし、`control.ts` が打ち直しを頼む |
+| `src/` | ブラウザの側 (TypeScript)。`main.ts` が WebSocket でつなぎ、`view.ts` が描き、`sound.ts` が鳴らし、`control.ts` が打ち直しを頼む。`soundPlan.ts` が鳴らす音を決め、`menu.ts` がメニューを閉じる |
+| `src/assets/` | 声のファイル (`start-zundamon-amaama.wav`)。`scripts/make-voice.sh` で作る |
 | `src/style.css` | このページの見た目。順位表のサイトの見た目 (`../league/site.css`) に足す |
 | `server/` | Node のサーバー (TypeScript のまま実行する)。`dist/` を配り、`/ws` (WebSocket) と `/api/restart` (打ち直し) を持つ。`host.ts` が PC の情報を集める |
 | `shared/` | サーバーとブラウザの両方が使う型 (`progress.ts`) と版 (`appVersion.ts`) |
 | `scripts/version-up.ts` | 版の最後の数字を 1 つ上げる |
-| `test/` | サーバーの試験 (`node --test`) |
+| `scripts/make-voice.sh` | 声のファイルを作り直す (VOICEVOX のエンジンを Docker で立てる) |
+| `test/` | サーバーの試験と、鳴らす音を決める所の試験 (`node --test`) |
 
 盤の決まりは、順位表のサイトの棋譜の再生と同じ `../league/replay.js` を使う。
 
@@ -51,6 +54,30 @@ node server/main.ts <進み具合のファイル> [ポート] [打ち直しの�
 
 サーバーは、配るページ (`dist/index.html`) の中身から作った印をページに埋め、WebSocket でも送る。
 サーバーが新しくなって印が変わると、開いたままのページが自分で読み直す。
+
+## 声
+
+ゲーム開始の音は、左上のメニュー (☰) の「声」で選ぶ。選んだものはブラウザが覚える。
+
+| 選び方 | 鳴る音 |
+| --- | --- |
+| チャイム (最初はこちら) | ド・ミ・ソ |
+| ずんだもん（あまあま） | 「開始します」の声 |
+
+- 音は「音を出す」を押してあるときだけ鳴る。メニューで選ぶと、その音を試しに 1 度鳴らす
+- いくつかの局が同時に始まっても、開始の音は 1 度だけ鳴らす。声が鳴り終わるまでは、次の声を重ねない
+- 声のファイルを読み込めないときは、メニューに理由を出して、チャイムを鳴らす
+
+声のファイル (`src/assets/start-zundamon-amaama.wav`) は、[VOICEVOX](https://voicevox.hiroshiba.jp/) のずんだもん (あまあま) で作った。
+クレジットは **VOICEVOX:ずんだもん**。ページのメニューにも出している。
+この声のファイルを使うときは、[VOICEVOX の利用規約](https://voicevox.hiroshiba.jp/term/)と
+[ずんだもんの音源の利用規約](https://zunko.jp/con_ongen_kiyaku.html)に従い、同じクレジットを見える所に書くこと。
+
+作り直すとき (言葉や声を変えるときは、スクリプトの頭の値を変える):
+
+```bash
+live/scripts/make-voice.sh    # 最初の 1 回は、エンジンのイメージ (約 2 GB) を取ってくる
+```
 
 ## 安全
 
