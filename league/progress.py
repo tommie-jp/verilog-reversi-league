@@ -44,6 +44,8 @@ STATE_FINISHED = "finished"
 _WINNER_LABELS = {"black": "黒の勝ち", "white": "白の勝ち", "draw": "引き分け"}
 _NO_VALUE = "-"
 _SQUARES = 64
+# 残りがこれより短くなったら、「あと N 秒」と秒で出す
+_SECONDS_DISPLAY_LIMIT = 60
 
 
 class ProgressWriter:
@@ -270,11 +272,14 @@ def state_label(game: GameProgress) -> str:
 
 
 def end_label(end: float | None, now: float) -> str:
-    """終わる時刻の見込みを「18:23 JST (あと 14 分)」の形にする。"""
+    """推定終了時刻を「18:23 JST (あと 14 分)」の形にする。残りが 1 分を切ったら「あと 42 秒」と秒で出す。"""
     if end is None:
         return _NO_VALUE
-    minutes = max(0, round((end - now) / 60))
-    return f"{time.strftime('%H:%M %Z', time.localtime(end))} (あと {minutes} 分)"
+    left = max(0.0, end - now)
+    clock = time.strftime("%H:%M %Z", time.localtime(end))
+    if left < _SECONDS_DISPLAY_LIMIT:
+        return f"{clock} (あと {int(left)} 秒)"
+    return f"{clock} (あと {round(left / 60)} 分)"
 
 
 def duration_label(seconds: float | None) -> str:
