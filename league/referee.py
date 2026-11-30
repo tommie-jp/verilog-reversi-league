@@ -3,7 +3,8 @@
 - 合法手と終局は審判が自分で判定する。プログラムの申告 (BS など) は信じない。
 - 違反 (合法でない手・書式の違反・時間切れ・応答なし) は、その局の負けにする。
 - 考える時間の上限は、Verilog ならテストベンチ (harness/) がクロック数で数える。
-  制限時間は 1 手 1 分 (16.2 億クロック)。テストベンチは数えたクロック数を審判に渡し、審判は棋譜に時間を残す。
+  制限時間は 1 手 1 分 (16.2 億クロック)。テストベンチは考える時間のクロック数を審判に渡し、審判は棋譜に時間を残す。
+  考える時間に、返事を UART で送る時間は入らない (harness/harness.cpp の先頭を参照)。
   審判の実時間の上限は、止まったプログラムを打ち切るための予備。
 
 使い方:
@@ -30,7 +31,7 @@ from league.board import BLACK, WHITE, Board, other, parse_square, square_name
 DEFAULT_MOVE_TIMEOUT_S = 600.0
 # Tang Nano 9K のクロック。クロック数を時間に直すのに使う
 CLOCK_HZ = 27_000_000
-# テストベンチに、返事までのクロック数を書く口 (ファイル記述子) の番号を伝える環境変数。
+# テストベンチに、考える時間のクロック数を書く口 (ファイル記述子) の番号を伝える環境変数。
 # CPU の出力 (標準出力) とは別の口なので、CPU は時間を偽れない
 TIME_FD_ENV = "RUP_TIME_FD"
 # テストベンチが、クロック数の上限を超えたときの終了コード (harness/harness.cpp の kExitTimeout)
@@ -81,7 +82,7 @@ class GameResult:
     black_discs: int
     white_discs: int
     moves: list[str] = field(default_factory=list)
-    # 手ごとの、返事までの時間 (マイクロ秒)。クロックを数えない相手 (参考の相手) の手は None
+    # 手ごとの、考える時間 (マイクロ秒)。クロックを数えない相手 (参考の相手) の手は None
     times_us: list[int | None] = field(default_factory=list)
 
 
@@ -159,7 +160,7 @@ class Program:
         return Violation(REASON_NO_RESPONSE, f"{self.name} が答えずに終わった")
 
     def take_time_us(self) -> int | None:
-        """直前の返事までの時間。テストベンチは、返事の行を出す前にクロック数を時間の口に書く。
+        """直前の手の考える時間。テストベンチは、返事の行を出す前にクロック数を時間の口に書く。
 
         クロックを数えないプログラム (参考の相手) は何も書かないので None。数でないものも記録しない。
         """

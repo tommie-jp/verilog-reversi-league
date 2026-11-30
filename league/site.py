@@ -295,7 +295,7 @@ def games_section(results: Results, repo: str, title: str = "対局の一覧") -
     extras = [kifu_cell(game) for game in results["games"]] if has_moves else None
     note = "棋譜は各局の下の「棋譜」を開くと見られる。手数にはパスを含み、続け書きの棋譜はパスを除いたもの。"
     if results["version"] >= 3:
-        note += "手の横の数字は、返事までの時間 (Tang Nano 9K の 27 MHz のクロックで数えたもの)。参考の相手は測らない (—)。"
+        note += "手の横の数字は、考える時間 (Tang Nano 9K の 27 MHz のクロックで数えたもの。返事を UART で送る時間は入らない)。参考の相手は測らない (—)。"
     return "\n".join(
         [
             f"<h2>{escape(title)}</h2>",

@@ -177,6 +177,25 @@ sys.exit(0 if ok else 1)
 EOF
 }
 expect_true "match: 棋譜に手ごとの時間が残る" times_recorded
+# 時間は考える時間だけ。返事を UART で送る時間 (PA+CR+LF の 4 バイトで 343 µs) は入らない。
+# 回路で手を探す 01-verilog-legal-min は、どの手も 100 µs より短い
+think_time_only() {
+    python3 - "build/$ME/match.json" "$ME/01-verilog-legal-min" <<'EOF'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as f:
+    games = json.load(f)["games"]
+times = [
+    time
+    for game in games
+    for number, time in enumerate(game["times_us"])
+    if (game["black"] if number % 2 == 0 else game["white"]) == sys.argv[2]
+]
+sys.exit(0 if times and max(times) < 100 else 1)
+EOF
+}
+expect_true "match: 時間に返事を送る時間が入らない" think_time_only
 cp "build/$ME/match.json" "$work/first-match.json"
 expect_success "match: もう 1 回打つ" scripts/match.sh -o ref/greedy -o ref/random dark 01-verilog-legal-min
 expect_true "match: 時間も毎回同じになる" cmp -s "$work/first-match.json" "build/$ME/match.json"
@@ -188,6 +207,23 @@ if command -v riscv64-unknown-elf-gcc >/dev/null 2>&1; then
 else
     echo "skip - darkriscv: riscv64-unknown-elf-gcc が無いので、rom.v の作り直しは確かめない"
 fi
+
+# profile.sh
+expect_success "profile: 選んだ信号の値ごとに、考える時間を数える" scripts/profile.sh -s reversi_top.state 01-verilog-legal-min
+expect_true "profile: 値ごとの表が出る" grep -qE '^ +[0-9.]+ +[0-9,]+  0x1 \(1\)$' "$work/out.log"
+expect_success "profile: DarkRISC-V は信号を省くとプログラムカウンタを読む" scripts/profile.sh dark
+expect_true "profile: 考える時間の合計が出る" grep -qE '^考える時間の合計: [0-9,]+ クロック' "$work/out.log"
+if command -v riscv64-unknown-elf-gcc >/dev/null 2>&1 && command -v riscv64-unknown-elf-addr2line >/dev/null 2>&1; then
+    expect_success "profile: ELF があれば関数と行に直す" scripts/profile.sh -e "$work/fw/firmware.elf" dark
+    expect_true "profile: 関数ごとの表が出る" grep -qE '^ +[0-9.]+ +[0-9,]+  run_length$' "$work/out.log"
+    expect_true "profile: 行ごとの表が出る" grep -qE '  main\.c:[0-9]+ \(run_length\)$' "$work/out.log"
+else
+    echo "skip - profile: riscv64-unknown-elf-gcc か addr2line が無いので、関数と行に直すのは確かめない"
+fi
+expect_failure "profile: 信号が要る CPU で省いたら断る" "-s で読む信号を選んでください" scripts/profile.sh 01-verilog-legal-min
+expect_failure "profile: 無い信号を断る" "が見つからない" scripts/profile.sh -s reversi_top.nope 01-verilog-legal-min
+expect_failure "profile: 信号の名前の形でなければ断る" "reversi_top.名前 の形" scripts/profile.sh -s 'u_core;ls' 01-verilog-legal-min
+expect_true "profile: 対戦用のプログラムと置き場所を分ける" [ -x "build/profile/$ME/dark/Vreversi_top" ]
 
 # 見本の 03-greedy (返る石が一番多い手を打つ CPU)
 expect_success "new-cpu: 見本の 03-greedy から作る" scripts/new-cpu.sh --example 03-greedy g3
