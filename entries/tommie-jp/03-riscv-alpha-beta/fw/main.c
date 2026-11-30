@@ -29,15 +29,10 @@
 #define UART_DATA (*(volatile uint32_t *)0x20000000u)
 #define UART_STATUS (*(volatile uint32_t *)0x20000004u)
 #define CLOCK_COUNT (*(volatile uint32_t *)0x20000008u)  // リセットからのクロック数 (32 ビットで一周する)
+#define THINK_LIMIT (*(volatile uint32_t *)0x2000000Cu)  // 考える時間の上限 (クロック数。回路のパラメータ)
 #define UART_RX_READY 1u
 #define UART_TX_BUSY 2u
 
-#define CLOCK_HZ 27000000u
-#define THINK_SECONDS 10u
-// 考える時間の上限 (2.7 億クロック。制限時間の 1 分より短い)。試すときは make CFLAGS_EXTRA=-DTHINK_CLOCKS=... で短くできる
-#ifndef THINK_CLOCKS
-#define THINK_CLOCKS (THINK_SECONDS * CLOCK_HZ)
-#endif
 
 #define BOARD_SIZE 8
 #define SQUARES 60          // 初めから石のある真ん中の 4 マスを除いたマスの数
@@ -95,6 +90,7 @@ static uint8_t undo_cells[UNDO_SIZE];  // 返した石の添え字を積む
 static int undo_top;
 
 static uint32_t think_start;  // 考え始めたときの CLOCK_COUNT
+static uint32_t think_limit;  // 考える時間の上限 (クロック数)。考え始めるときに THINK_LIMIT から読む
 static int out_of_time;       // 考える時間を使い切った。読みかけの深さの結果は捨てる
 
 static int uart_getc(void) {
@@ -302,7 +298,7 @@ static int final_score(uint8_t mover, uint8_t other) {
 }
 
 static int time_is_up(void) {
-    if (!out_of_time && CLOCK_COUNT - think_start >= THINK_CLOCKS) {
+    if (!out_of_time && CLOCK_COUNT - think_start >= think_limit) {
         out_of_time = 1;
     }
     return out_of_time;
@@ -402,6 +398,7 @@ static void think_and_reply(void) {
         return;
     }
     think_start = CLOCK_COUNT;
+    think_limit = THINK_LIMIT;
     out_of_time = 0;
     int best_cell = NO_MOVE;
     int depth_done = 0;

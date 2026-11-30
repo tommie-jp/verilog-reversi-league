@@ -10,9 +10,14 @@
 //   0x2000_0000  UART  +0: 読むと受信した 1 バイト (FIFO から取り出す)、書くと 1 バイト送る
 //                      +4: 状態。ビット 0 = 受信したバイトがある、ビット 1 = 送信中
 //                      +8: リセットからのクロック数 (32 ビット。考える時間を測るのに使う)
+//                      +C: 考える時間の上限 (クロック数。下のパラメータ THINK_CLOCKS の値)
 `default_nettype none
 
-module reversi_top (
+module reversi_top #(
+    // 考える時間の上限 (クロック数)。27 MHz で 10 秒。制限時間の 1 分より短い。
+    // プログラムはこの値をレジスタから読むので、作り直さなくても、合成やシミュレーションのときに変えられる
+    parameter integer THINK_CLOCKS = 270_000_000
+) (
     input  wire clk,      // 27 MHz
     input  wire rst_n,
     input  wire uart_rx,
@@ -130,7 +135,8 @@ module reversi_top (
         case (daddr[3:2])
             2'd0:    uart_data <= {24'd0, fifo_byte};
             2'd1:    uart_data <= {30'd0, tx_busy || tx_start, !fifo_empty};
-            default: uart_data <= clock_count;
+            2'd2:    uart_data <= clock_count;
+            default: uart_data <= THINK_CLOCKS;
         endcase
     end
 
