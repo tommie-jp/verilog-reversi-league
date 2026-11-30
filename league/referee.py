@@ -111,6 +111,7 @@ class MoveReport:
     black_discs: int
     white_discs: int
     depth: int | None
+    time_us: int | None = None  # 考えた時間 (シミュレーションのクロックで数えたもの)。数えない相手は None
 
 
 def clocks_to_us(clocks: int) -> int:
@@ -340,6 +341,7 @@ def play_game(
                         black_discs=board.count(BLACK),
                         white_discs=board.count(WHITE),
                         depth=depth,
+                        time_us=times_us[-1],
                     )
                 )
             if board.is_over():

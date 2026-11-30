@@ -63,6 +63,7 @@ if [[ -z "${IN_CI_ENV:-}" ]]; then
     if command -v node >/dev/null 2>&1 && node -e 'process.exit(process.features.typescript ? 0 : 1)' 2>/dev/null; then
         node league/live_server.mts "$CI_BUILD_DIR/$id/battle/progress.jsonl" "$port" &
         server_pid=$!
+        echo "== 進み具合のページ (盤・持ち時間・優勢ゲージ・終わる見込み): http://localhost:$port/"
     else
         echo "TypeScript を実行できる Node (22.18 以上) が無いので、進み具合のページは出しません" >&2
     fi
@@ -91,9 +92,11 @@ fi
 if [[ "$think" == ci ]]; then
     echo "== 対戦に出す CPU をプログラムにする (考える時間は CPU の設定のまま。CI と同じ)"
     unset THINK_CLOCKS
+    think_option=()
 else
     echo "== 対戦に出す CPU をプログラムにする (考える時間の上限は 1 手 $think 秒。CI の結果とは違う手になる)"
     export THINK_CLOCKS=$((think * CLOCK_HZ))
+    think_option=(--think-seconds "$think")
 fi
 for name in "${all[@]}"; do
     BUILD_ID="${name%%/*}" "$here/build.sh" "${name#*/}"
@@ -117,8 +120,8 @@ challengers=()
 for cpu in "${cpus[@]}"; do
     challengers+=(--challenger "$id/$cpu")
 done
-echo "== 対局 (進み具合: $progress、ページ: $out/site/index.html)"
-python3 -m league.run "${challengers[@]}" "$scope_option" --jobs "$(nproc)" --build "$BUILD_DIR" \
+echo "== 対局 (進み具合のファイル: $progress、終わった局の棋譜のページ: $out/site/index.html)"
+python3 -m league.run "${challengers[@]}" "$scope_option" "${think_option[@]}" --jobs "$(nproc)" --build "$BUILD_DIR" \
     --progress "$progress" --output "$results" &
 run_pid=$!
 

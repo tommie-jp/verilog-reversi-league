@@ -83,6 +83,48 @@ test("終わる見込みは、ここまでの 1 手あたりの時間に空き�
   assert.equal(core.snapshot(games)[0].estimatedEnd, 130 + 30 * 58);
 });
 
+test("局の始まりの時刻があれば、終わる見込みは 1 手目から出る", () => {
+  // 100 秒目に始まり、130 秒目に 1 手 → 1 手 30 秒。空きは 64 - 5 = 59 升
+  const games = core.summarize([PAIRS, { event: "start", game: 0, at: 100 }, move(0, 1, "black", "f5", 4, 1, null, 130)]);
+  assert.equal(core.estimatedEnd(games[0]), 130 + 30 * 59);
+});
+
+test("始まった局は、手番の側と考え始めた時刻を持つ", () => {
+  const started = core.summarize([PAIRS, { event: "start", game: 0, at: 100 }]);
+  assert.equal(started[0].state, core.STATE_PLAYING);
+  assert.equal(started[0].toMove, "black");
+  assert.equal(started[0].turnStartedAt, 100);
+  const moved = core.summarize([PAIRS, { event: "start", game: 0, at: 100 }, move(0, 1, "black", "f5", 4, 1, null, 130)]);
+  assert.equal(moved[0].toMove, "white");
+  assert.equal(moved[0].turnStartedAt, 130);
+  const ended = core.applyEvent(moved, { event: "end", game: 0, winner: "black", reason: "normal", black_discs: 40, white_discs: 24 });
+  assert.equal(ended[0].toMove, null);
+});
+
+test("実時間とシミュレーションの時間の比を、考えた時間を数えた手から出す", () => {
+  // 実時間 15 秒でシミュレーションの 10 秒 → 1.5。まだ数えていない局は、全部の局を合わせた比を使う
+  const events = [
+    PAIRS,
+    { event: "start", game: 0, at: 100 },
+    { ...move(0, 1, "black", "f5", 4, 1, 9, 115), time_us: 10_000_000 },
+    { event: "start", game: 1, at: 100 },
+  ];
+  const games = core.snapshot(core.summarize(events));
+  assert.equal(games[0].realPerSim, 1.5);
+  assert.equal(games[1].realPerSim, 1.5);
+  assert.equal(core.snapshot(core.summarize([PAIRS]))[0].realPerSim, null);
+});
+
+test("1 手の持ち時間を pairs の行から取り出す", () => {
+  const events = [{ ...PAIRS, think_seconds: 60, limit_seconds: 90 }];
+  assert.deepEqual(core.message(events).settings, { thinkSeconds: 60, limitSeconds: 90 });
+  assert.deepEqual(core.settingsOf([PAIRS]), { thinkSeconds: null, limitSeconds: null });
+  assert.deepEqual(core.settingsOf([{ ...PAIRS, think_seconds: "60", limit_seconds: -1 }]), {
+    thinkSeconds: null,
+    limitSeconds: null,
+  });
+});
+
 // ---- サーバー ----
 
 function startServer(t: TestContext): Promise<{ progress: string; port: number }> {

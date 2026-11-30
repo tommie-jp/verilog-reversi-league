@@ -154,8 +154,11 @@ def play_pair(
                 black_discs=move.black_discs,
                 white_discs=move.white_discs,
                 depth=move.depth,
+                time_us=move.time_us,
             )
 
+    if progress is not None:
+        progress.start(index)
     result = play_game(black.command, white.command, black.name, white.name, on_move=report, opening=opening)
     if progress is not None:
         progress.end(
@@ -298,13 +301,26 @@ def main() -> None:
     parser.add_argument("--openings", type=Path, help="開始局面のファイル (手元で強さを比べるとき用)")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--progress", type=Path, help="1 手ごとの進み具合を書き足すファイル (league.progress で見る)")
+    parser.add_argument(
+        "--think-seconds",
+        type=float,
+        help="CPU が考える時間の上限 (秒)。進み具合に持ち時間として出すだけで、CPU には渡さない (scripts/build.sh の THINK_CLOCKS で決める)",
+    )
     args = parser.parse_args()
     if args.jobs < 1:
         parser.error("--jobs には 1 以上の数を渡してください")
 
     # --progress を付けたら、--output にも 1 局終わるたびに、そこまでの結果を書く
     reporting = Reporting(
-        progress=ProgressWriter(args.progress) if args.progress else None,
+        progress=(
+            ProgressWriter(
+                args.progress,
+                think_seconds=args.think_seconds,
+                limit_seconds=args.max_clocks / CLOCK_HZ,
+            )
+            if args.progress
+            else None
+        ),
         on_game_done=(lambda results: write_results(args.output, results)) if args.progress and args.output else None,
     )
     if args.round_robin:
