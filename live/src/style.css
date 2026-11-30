@@ -59,3 +59,48 @@
 .live-title { margin: 0 0 0.25rem; font-size: 1.6rem; }
 .live-local { margin-left: 0.25rem; padding: 0.05rem 0.5rem; border-radius: 6px; background: #c0392b; color: #fff; font-size: 1rem; vertical-align: middle; }
 .live-host { margin: 0 0 1rem; font-size: 0.85rem; opacity: 0.75; overflow-wrap: anywhere; }
+
+/* コマを裏返すアニメ。裏返ったコマはくるっと回って色が変わり、小さな ✦ が浮かぶ。打ったコマは弾む。
+   裏返ったコマには、次の手まで薄い黄色の光の輪を残す (どれが裏返ったか分かるように) */
+.live-card .rv-cell { position: relative; perspective: 200px; }
+.live-card .is-flipped .rv-disc { box-shadow: 0 0 0 2px rgba(255, 221, 120, 0.9), 0 0 8px 2px rgba(255, 221, 120, 0.6); }
+.live-card .is-flipping.is-black .rv-disc { animation: rv-flip-to-black 0.5s ease-in-out; }
+.live-card .is-flipping.is-white .rv-disc { animation: rv-flip-to-white 0.5s ease-in-out; }
+.live-card .is-flipping::after {
+  content: "✦";
+  position: absolute;
+  top: -0.15rem;
+  right: 0;
+  color: #ffe27a;
+  font-size: 0.7rem;
+  text-shadow: 0 0 4px #fff3b0;
+  pointer-events: none;
+  animation: rv-sparkle 0.9s ease-out forwards;
+}
+.live-card .is-placed .rv-disc { animation: rv-place 0.35s cubic-bezier(0.3, 1.6, 0.5, 1); }
+
+@keyframes rv-flip-to-black {
+  0% { transform: rotateY(0deg); background: radial-gradient(circle at 35% 30%, #ffffff, #cbd3cf); }
+  49% { transform: rotateY(90deg) scale(1.08); background: radial-gradient(circle at 35% 30%, #ffffff, #cbd3cf); }
+  51% { transform: rotateY(90deg) scale(1.08); }
+  100% { transform: rotateY(0deg); }
+}
+@keyframes rv-flip-to-white {
+  0% { transform: rotateY(0deg); background: radial-gradient(circle at 35% 30%, #5a5a5a, #0b0b0b); }
+  49% { transform: rotateY(90deg) scale(1.08); background: radial-gradient(circle at 35% 30%, #5a5a5a, #0b0b0b); }
+  51% { transform: rotateY(90deg) scale(1.08); }
+  100% { transform: rotateY(0deg); }
+}
+@keyframes rv-sparkle {
+  0% { opacity: 0; transform: translateY(0.2rem) scale(0.4); }
+  30% { opacity: 1; transform: translateY(-0.1rem) scale(1.2); }
+  100% { opacity: 0; transform: translateY(-0.6rem) scale(0.8) rotate(45deg); }
+}
+@keyframes rv-place {
+  0% { transform: scale(0.2); }
+  100% { transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .live-card .is-flipping .rv-disc, .live-card .is-placed .rv-disc { animation: none; }
+  .live-card .is-flipping::after { display: none; }
+}

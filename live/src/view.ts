@@ -34,6 +34,8 @@ interface Clock {
 let clocks: Clock[] = [];
 // 局ごとの、前に描いた優勢ゲージの黒の割合 (0〜1)。新しい割合へ動かすのに使う
 const previousShares = new Map<string, number>();
+// 局ごとの、前に描いた手数。手が進んだときだけ、裏返すアニメを動かす (1 秒・30 秒ごとの書き直しでは動かさない)
+const previousNumbers = new Map<string, number>();
 
 function stateLabel(game: GameSnapshot): string {
   if (game.state === "waiting") return "待ち";
@@ -158,11 +160,16 @@ function depthLabel(depth: number | null): string {
   return depth === null ? NO_VALUE : `${depth} 手`;
 }
 
-function boardNode(game: GameSnapshot): HTMLElement {
+/**
+ * 盤を描く。直前の手で裏返ったコマには、薄い黄色の光の輪を付ける (次の手まで残す)。
+ * animate なら (手が進んだばかり)、裏返ったコマをくるっと回して色を変え、小さな ✦ を浮かべ、打ったコマを弾ませる。
+ */
+function boardNode(game: GameSnapshot, animate: boolean): HTMLElement {
   const states = rules.replay(game.moves.filter((move) => MOVE_PATTERN.test(move)));
   const state = states[states.length - 1];
   let last = -1;
   for (const item of states) if (item.last >= 0) last = item.last;
+  const flipped = new Set(state.flipped);
   const board = element("div", "rv-board");
   board.setAttribute("role", "img");
   board.setAttribute("aria-label", `黒 ${game.blackDiscs}、白 ${game.whiteDiscs}`);
@@ -176,6 +183,9 @@ function boardNode(game: GameSnapshot): HTMLElement {
       if (state.board[index] === rules.BLACK) classes.push("is-black");
       else if (state.board[index] === rules.WHITE) classes.push("is-white");
       if (index === last) classes.push("is-last");
+      if (flipped.has(index)) classes.push("is-flipped");
+      if (animate && flipped.has(index)) classes.push("is-flipping");
+      if (animate && index === state.last) classes.push("is-placed");
       const cell = element("span", classes.join(" "));
       cell.append(element("span", "rv-disc"));
       board.append(cell);
@@ -191,7 +201,10 @@ function cardNode(game: GameSnapshot, number: number, settings: Settings): HTMLE
   // 終わった局では、勝った側の名前に冠を付ける (引き分けには付けない)
   const crown = (color: Color): string => (game.state === "finished" && game.winner === color ? `${CROWN} ` : "");
   players.append(`● ${crown("black")}${game.black}`, element("br"), `○ ${crown("white")}${game.white}`);
-  card.append(players, gaugeNode(game, `${number}:${game.black}:${game.white}`), boardNode(game));
+  const key = `${number}:${game.black}:${game.white}`;
+  const before = previousNumbers.get(key);
+  previousNumbers.set(key, game.number);
+  card.append(players, gaugeNode(game, key), boardNode(game, before !== undefined && game.number > before));
   const clock = clockNode(game, settings);
   if (clock) card.append(clock);
   const facts = element("dl");
