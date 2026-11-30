@@ -2,7 +2,8 @@
 
 import unittest
 
-from league.run import Contestant, round_robin_pairs
+from league.opponents import REFERENCE_OPPONENTS
+from league.run import Contestant, challenge_pairs, play_pairs, round_robin_pairs
 
 
 def hdl(name: str) -> Contestant:
@@ -22,11 +23,11 @@ class RoundRobinTest(unittest.TestCase):
         pairs = names(round_robin_pairs([hdl("alice/a"), hdl("bob/b")], []))
         self.assertEqual(pairs, [("alice/a", "bob/b"), ("bob/b", "alice/a")])
 
-    def test_same_owner_does_not_play(self) -> None:
+    def test_same_owner_plays_too(self) -> None:
         pairs = names(round_robin_pairs([hdl("alice/a"), hdl("alice/b"), hdl("bob/c")], []))
-        self.assertNotIn(("alice/a", "alice/b"), pairs)
-        self.assertNotIn(("alice/b", "alice/a"), pairs)
-        self.assertEqual(len(pairs), 4)
+        self.assertIn(("alice/a", "alice/b"), pairs)
+        self.assertIn(("alice/b", "alice/a"), pairs)
+        self.assertEqual(len(pairs), 6)
 
     def test_every_cpu_plays_every_reference_but_references_do_not_play_each_other(self) -> None:
         pairs = names(round_robin_pairs([hdl("alice/a")], [ref("ref/random"), ref("ref/greedy")]))
@@ -40,11 +41,29 @@ class RoundRobinTest(unittest.TestCase):
             ],
         )
 
+    def test_challengers_play_each_other_only_when_asked(self) -> None:
+        challengers = [hdl("alice/a"), hdl("alice/b")]
+        alone = names(challenge_pairs(challengers, [ref("ref/random")]))
+        self.assertNotIn(("alice/a", "alice/b"), alone)
+        self.assertEqual(len(alone), 4)
+        together = names(challenge_pairs(challengers, [ref("ref/random")], among_challengers=True))
+        self.assertEqual(together[4:], [("alice/a", "alice/b"), ("alice/b", "alice/a")])
+
     def test_no_pair_is_played_twice(self) -> None:
         cpus = [hdl("alice/a"), hdl("bob/b"), hdl("carol/c")]
         pairs = names(round_robin_pairs(cpus, [ref("ref/random")]))
         self.assertEqual(len(pairs), len(set(pairs)))
         self.assertEqual(len(pairs), 3 * 2 + 3 * 2)
+
+
+class PlayPairsTest(unittest.TestCase):
+    def test_games_keep_the_order_of_pairs_when_played_at_once(self) -> None:
+        # 同時に打たせても、終わった順ではなく組の順に並ぶ
+        greedy = Contestant("alice/greedy", "hdl", REFERENCE_OPPONENTS["greedy"])
+        random = Contestant("bob/random", "hdl", REFERENCE_OPPONENTS["random"])
+        pairs = round_robin_pairs([greedy, random], []) * 2
+        results = play_pairs(pairs, [greedy, random], [greedy, random], jobs=4)
+        self.assertEqual([(g["black"], g["white"]) for g in results["games"]], names(pairs))
 
 
 if __name__ == "__main__":

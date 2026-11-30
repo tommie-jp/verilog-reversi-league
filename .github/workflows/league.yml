@@ -60,7 +60,7 @@ jobs:
       - name: 総当たり
         run: |
           mkdir -p results
-          python3 -m league.run --round-robin --output results/results.json
+          python3 -m league.run --round-robin --jobs "$(nproc)" --output results/results.json
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

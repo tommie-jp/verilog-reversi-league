@@ -51,10 +51,6 @@ Record = dict[str, int]
 # ---- 集計 ----
 
 
-def owner(name: str) -> str:
-    return name.split("/", 1)[0]
-
-
 def points(total: Record) -> float:
     """勝ち 1、引き分け 0.5。"""
     return total["wins"] + total["draws"] / 2
@@ -191,14 +187,14 @@ def matrix_section(results: Results, repo: str) -> str:
     pairs = head_to_head(results)
     headers = ["", *(player_link(n, kinds[n], repo) for n in columns)]
     rows = [
-        [player_link(me, "hdl", repo), *(matrix_cell(pairs.get((me, them)), owner(me) == owner(them)) for them in columns)]
+        [player_link(me, "hdl", repo), *(matrix_cell(pairs.get((me, them)), me == them) for them in columns)]
         for me in rows_names
     ]
     return "\n".join(
         [
             "<h2>対戦表</h2>",
             '<p class="note">行の CPU から見た「勝-敗-分」。1 組につき先手と後手を入れ替えて 2 局打つ。'
-            "同じ参加者の CPU どうしは打たない。</p>",
+            "同じ参加者の CPU どうしも打つ。</p>",
             table(headers, rows, numeric_from=1),
         ]
     )
