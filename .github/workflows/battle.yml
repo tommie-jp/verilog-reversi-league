@@ -1,7 +1,13 @@
-# 対戦の CI。投稿の PR ごとに、投稿を確かめてから総当たりで打たせ、結果を成果物にする。
+# 対戦の CI。投稿の PR ごとに投稿を確かめ、頼まれたときだけ対局させて、結果を成果物にする。
 #
 # 投稿の Verilog は信用できないコードなので、このワークフローには書き込み権限も secret も渡さない。
 # pull_request_target は使わない。結果を PR に書くのは、別のワークフロー (publish.yml) がする。
+#
+# ジョブは 2 つに分ける。
+#   battle: 検査 (置き場所・設定・lint・合成)。数分で終わる。push のたびに動く。main の必須チェック
+#   play:   対局。αβ の CPU どうしだと何十分もかかるので、PR に battle のラベルが付けられたときだけ動く。
+#           必須チェックではない。もう一度打たせるときは、ラベルを外して付け直す。
+#           ラベルを付けられるのは書き込み権限のある人だけなので、信用しないコードを長く動かす合図は管理者が握る
 #
 # battle は main の必須チェックなので、paths で絞らず、どの PR でも動かす。
 # entries/ に触れない PR では battle を飛ばす (飛ばしたジョブは必須チェックを通った扱いになる)。
@@ -9,13 +15,14 @@ name: battle
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
 
 permissions:
   contents: read
 
-concurrency:
-  group: battle-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+# 打たせる合図のラベル
+env:
+  PLAY_LABEL: battle
 
 jobs:
   changes:
@@ -47,8 +54,13 @@ jobs:
     needs: changes
     if: needs.changes.outputs.entries == 'true'
     runs-on: ubuntu-26.04
-    # 1 手に最大 10 秒考える CPU (シミュレーションの実時間で 1 局 7 分ほど) が何局も打てる長さにする
-    timeout-minutes: 240
+    timeout-minutes: 30
+    # 新しい push が来たら、前の検査は止める
+    concurrency:
+      group: battle-check-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    outputs:
+      me: ${{ steps.entry.outputs.me }}
     env:
       # PR を出した人の GitHub ID と、リポジトリの持ち主。
       # 確かめる置き場所の ID (ME) は、「変えたファイル」の手順で決める
@@ -56,7 +68,6 @@ jobs:
       REPO_OWNER: ${{ github.repository_owner }}
       BASE_SHA: ${{ github.event.pull_request.base.sha }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-      PR_NUMBER: ${{ github.event.pull_request.number }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -72,11 +83,13 @@ jobs:
       # 参加者は entries/<自分の ID>/ だけ。リポジトリの持ち主は、管理者の置き場所 (ID に -- を含む) も変えられる。
       # 決めた ID を ME にして、あとの手順 (scripts/ も) はその置き場所の CPU を確かめ、対戦させる
       - name: 変えたファイルが 1 つの置き場所の中だけか
+        id: entry
         run: |
           id=$(git diff --name-only --no-renames "$BASE_SHA...$HEAD_SHA" |
             python3 -m league.entries changed-entry "$AUTHOR" "$REPO_OWNER")
           echo "確かめる置き場所: entries/$id/"
           echo "ME=$id" >> "$GITHUB_ENV"
+          echo "me=$id" >> "$GITHUB_OUTPUT"
 
       - name: 設定を確かめる
         run: python3 -m league.entries check "$ME"
@@ -86,6 +99,47 @@ jobs:
 
       - name: Tang Nano 9K に載るか
         run: scripts/synth.sh
+
+      - name: 対局は頼まれたときだけ
+        if: github.event.action != 'labeled' || github.event.label.name != env.PLAY_LABEL
+        run: |
+          echo "検査は通った。対局させるときは、PR に $PLAY_LABEL のラベルを付ける (付いていれば、外して付け直す)" |
+            tee -a "$GITHUB_STEP_SUMMARY"
+
+  play:
+    needs: [changes, battle]
+    # battle のラベルが付けられたときだけ。ほかのラベルや push では打たない
+    if: >-
+      needs.changes.outputs.entries == 'true' &&
+      github.event.action == 'labeled' && github.event.label.name == 'battle'
+    runs-on: ubuntu-26.04
+    # 1 手に最大 10 秒考える CPU (シミュレーションの実時間で 1 局 7 分ほど) が何局も打てる長さにする
+    timeout-minutes: 240
+    # ラベルを付け直したら、前の対局は止める。ほかのラベルの付け外しでは、このジョブは動かないので止まらない
+    concurrency:
+      group: battle-play-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    env:
+      ME: ${{ needs.battle.outputs.me }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: 道具を入れる
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y verilator
+          scripts/versions.sh --check
+
+      - name: 置き場所の ID を確かめる
+        run: |
+          if [[ ! "$ME" =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,38}$ ]]; then
+            echo "置き場所の ID の形が違う: $ME" >&2
+            exit 1
+          fi
+          echo "対局させる置き場所: entries/$ME/"
 
       - name: 対戦に出す CPU をプログラムにする
         run: |

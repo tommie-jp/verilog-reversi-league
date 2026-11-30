@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # ⑨ ⑩ 自分の PR の CI が終わるまで待ち、結果を見る。
 #   - CI が失敗したら、失敗したところのログを表示する
-#   - CI が通ったら、結果を書く CI (publish) が PR にコメントし終わるまで待つ
+#   - CI が通り、対局もしていたら、結果を書く CI (publish) が PR にコメントし終わるまで待つ。
+#     対局は、管理者が PR に battle のラベルを付けたときだけする。していなければ、そう知らせる
 #   - 最後に PR のコメント (対局の結果) を表示する
 #
 # 使い方: scripts/pr-status.sh
@@ -12,6 +13,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 # 結果を書く CI を待つ回数と間隔 (秒)
 readonly PUBLISH_WAIT_TRIES=30
 readonly PUBLISH_WAIT_INTERVAL=10
+# 対戦の CI のうち、対局するジョブの名前
+readonly PLAY_JOB="play"
 
 require_cmd gh
 id=$(resolve_id)
@@ -24,18 +27,32 @@ echo "== PR #$pr: https://github.com/$UPSTREAM_REPO/pull/$pr"
 echo "== CI (終わるまで待つ)"
 if gh pr checks "$pr" --repo "$UPSTREAM_REPO" --watch; then
     echo "CI: OK"
-    # 結果のコメントは、対戦の CI (battle) が終わってから、別の CI (publish) が書く。
-    # publish の実行は main の commit で記録されるので、battle が終わった時刻より後の
+    # 結果のコメントは、対戦の CI (battle) の対局のジョブが終わってから、別の CI (publish) が書く。
+    # publish の実行は main の commit で記録されるので、対局した run が終わった時刻より後の
     # github-actions[bot] のコメントを待つ
     head_sha=$(gh pr view "$pr" --repo "$UPSTREAM_REPO" --json headRefOid --jq .headRefOid)
-    battle_done=$(gh run list --repo "$UPSTREAM_REPO" --workflow battle.yml --limit 20 \
-        --json headSha,updatedAt --jq "[.[] | select(.headSha == \"$head_sha\")][0].updatedAt // empty")
-    if [[ -n "$battle_done" ]]; then
+    played_at=""
+    mapfile -t runs < <(gh run list --repo "$UPSTREAM_REPO" --workflow battle.yml --limit 20 \
+        --json databaseId,headSha,updatedAt \
+        --jq ".[] | select(.headSha == \"$head_sha\") | \"\(.databaseId) \(.updatedAt)\"")
+    for line in "${runs[@]}"; do
+        played=$(gh run view "${line%% *}" --repo "$UPSTREAM_REPO" --json jobs \
+            --jq "[.jobs[] | select(.name == \"$PLAY_JOB\" and .conclusion == \"success\")] | length")
+        if ((played > 0)); then
+            played_at="${line#* }"
+            break
+        fi
+    done
+    if [[ -z "$played_at" ]]; then
+        echo "検査は通った。対局はまだしていない"
+        echo "対局は時間がかかるので、管理者が PR に battle のラベルを付けたときだけする。"
+        echo "手元で同じ対局を打つなら scripts/battle.sh (docs/03-参加の手順.md の ⑤)"
+    else
         echo "== 結果のコメントを待つ"
         found=0
         for ((try = 0; try < PUBLISH_WAIT_TRIES; try++)); do
             found=$(gh api "repos/$UPSTREAM_REPO/issues/$pr/comments" --jq "[.[] |
-                select(.user.login == \"github-actions[bot]\" and .created_at >= \"$battle_done\")] | length")
+                select(.user.login == \"github-actions[bot]\" and .created_at >= \"$played_at\")] | length")
             ((found > 0)) && break
             sleep "$PUBLISH_WAIT_INTERVAL"
         done
