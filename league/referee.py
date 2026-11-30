@@ -24,6 +24,7 @@ import shlex
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 
 from league.board import BLACK, WHITE, Board, other, parse_square, square_name
@@ -91,6 +92,18 @@ class GameResult:
     times_us: list[int | None] = field(default_factory=list)
     # 手ごとの、CPU が知らせた読みの深さ (ST d=<深さ>)。知らせなかった手は None
     depths: list[int | None] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class MoveReport:
+    """1 手進んだあとの様子。打っている最中の進み具合を見せるのに使う。"""
+
+    number: int  # 何手目か (パスも数える)
+    color: str  # 打った側
+    move: str  # 升の名前か "pass"
+    black_discs: int
+    white_discs: int
+    depth: int | None
 
 
 def clocks_to_us(clocks: int) -> int:
@@ -248,8 +261,9 @@ def play_game(
     white_name: str = WHITE,
     move_timeout_s: float = DEFAULT_MOVE_TIMEOUT_S,
     log: list[str] | None = None,
+    on_move: Callable[[MoveReport], None] | None = None,
 ) -> GameResult:
-    """1 局打たせて結果を返す。"""
+    """1 局打たせて結果を返す。on_move を渡すと、1 手 (パスも) 進むたびに呼ぶ。"""
     log = [] if log is None else log
     programs = {
         BLACK: Program(black_command, black_name),
@@ -275,6 +289,17 @@ def play_game(
             moves.append(forward[2:] if forward.startswith("MO") else "pass")
             times_us.append(mover.take_time_us())
             depths.append(depth)
+            if on_move is not None:
+                on_move(
+                    MoveReport(
+                        number=len(moves),
+                        color=color,
+                        move=moves[-1],
+                        black_discs=board.count(BLACK),
+                        white_discs=board.count(WHITE),
+                        depth=depth,
+                    )
+                )
             if board.is_over():
                 break
             try:
