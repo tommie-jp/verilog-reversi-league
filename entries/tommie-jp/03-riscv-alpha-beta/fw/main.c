@@ -18,7 +18,8 @@
 //   MOxy・PA       相手の手・パス。自分の手を打つ (打てなければ PA)。対局中でなければ何もしない
 //   PI・VE・CA     +PI・+VE02riscv-ab・+CA ... を返す
 //   EB・EW・ED     対局の終わり。返事はしない
-//   BO・空の行     何もしない
+//   BO<64 文字>    対局中でなければ局面を覚え、次の SB・SW でその局面から始める (1 局だけ)。返事はしない
+//   空の行         何もしない
 //   それ以外       -00 を返す (改行が CR+LF でない行も)
 //
 // 標準ライブラリは使わない。掛け算・割り算の命令が無い RV32I なので、掛け算と割り算も使わない。
@@ -46,6 +47,8 @@
 #define FIRST_CELL (STRIDE + 1)     // a1 の添え字
 #define LAST_CELL (CELLS - STRIDE - 2)  // h8 の添え字
 #define HEAD_LEN 4      // 行の頭から覚えておく文字数
+#define BOARD_CELLS (BOARD_SIZE * BOARD_SIZE)   // BO の行の盤の文字数
+#define BOARD_LINE_LEN (2 + BOARD_CELLS)        // BO の行の長さ
 #define MAX_LINE_LEN 127
 #define BAD_LINE (-1)   // 改行が CR+LF でない行
 #define NO_MOVE (-1)
@@ -84,6 +87,10 @@ static uint8_t board[CELLS];
 static int empties;     // 空きマスの数
 static int playing;     // 対局中 (SB・SW から EB・EW・ED まで)
 
+// BO の行の盤 (a1, b1, ... h8 の順。'0' 空き・'1' 黒・'2' 白)。start_valid なら、次の対局はこの局面から始める
+static char start_squares[BOARD_CELLS];
+static int start_valid;
+
 static uint8_t undo_cells[UNDO_SIZE];  // 返した石の添え字を積む
 static int undo_top;
 
@@ -111,7 +118,7 @@ static void send_line(const char *text) {
     uart_putc('\n');
 }
 
-// 1 行受け取る。頭の HEAD_LEN 文字を head に入れ、行の長さを返す。
+// 1 行受け取る。頭の HEAD_LEN 文字を head に入れ、行の長さを返す。BO の行なら、盤の文字を start_squares に入れる。
 // 改行は CR+LF だけを認める。LF だけ・CR だけの行なら BAD_LINE を返す
 static int read_line(char head[HEAD_LEN]) {
     int len = 0;
@@ -131,6 +138,8 @@ static int read_line(char head[HEAD_LEN]) {
         }
         if (len < HEAD_LEN) {
             head[len] = (char)c;
+        } else if (len < BOARD_LINE_LEN && head[0] == 'B' && head[1] == 'O') {
+            start_squares[len - 2] = (char)c;
         }
         if (len < MAX_LINE_LEN) {
             len++;
@@ -143,23 +152,54 @@ static int cell_of(int col, int row) {
     return FIRST_CELL + (row << 3) + (row << 1) + col;
 }
 
+// BO の行の盤を確かめる。文字が '0'・'1'・'2' だけで、石が 4 個以上あれば 1
+static int board_line_is_valid(const char *head, int len) {
+    if (len != BOARD_LINE_LEN) {
+        return 0;
+    }
+    // 盤の頭の 2 文字は head に入っている
+    start_squares[0] = head[2];
+    start_squares[1] = head[3];
+    int count = 0;
+    for (int i = 0; i < BOARD_CELLS; i++) {
+        char c = start_squares[i];
+        if (c < '0' || c > '2') {
+            return 0;
+        }
+        if (c == '0') {
+            count++;
+        }
+    }
+    return count <= SQUARES;
+}
+
+// 対局の盤を用意する。BO で局面を渡されていればその局面、いなければ初期局面。渡された局面は 1 局だけに使う
 static void reset_board(int i_am_black) {
+    uint8_t black = i_am_black ? MINE : THEIRS;
+    uint8_t white = i_am_black ? THEIRS : MINE;
     for (int i = 0; i < CELLS; i++) {
         board[i] = WALL;
     }
+    empties = 0;
+    const char *square = start_squares;
     for (int row = 0; row < BOARD_SIZE; row++) {
         for (int col = 0; col < BOARD_SIZE; col++) {
-            board[cell_of(col, row)] = EMPTY;
+            char c = start_valid ? *square++ : '0';
+            board[cell_of(col, row)] = (c == '1') ? black : (c == '2') ? white : EMPTY;
+            if (c == '0') {
+                empties++;
+            }
         }
     }
-    // 初期局面: d4・e5 が白、e4・d5 が黒
-    uint8_t black = i_am_black ? MINE : THEIRS;
-    uint8_t white = i_am_black ? THEIRS : MINE;
-    board[cell_of(3, 3)] = white;
-    board[cell_of(4, 4)] = white;
-    board[cell_of(4, 3)] = black;
-    board[cell_of(3, 4)] = black;
-    empties = SQUARES;
+    if (!start_valid) {
+        // 初期局面: d4・e5 が白、e4・d5 が黒
+        board[cell_of(3, 3)] = white;
+        board[cell_of(4, 4)] = white;
+        board[cell_of(4, 3)] = black;
+        board[cell_of(3, 4)] = black;
+        empties = SQUARES;
+    }
+    start_valid = 0;
 }
 
 // square に mover が打ったとき、step の方向で返る石の数。返らなければ 0
@@ -430,11 +470,15 @@ static void handle_line(const char *head, int len) {
     } else if (is_command(head, len, 'V', 'E')) {
         send_line("+VE02riscv-ab");
     } else if (is_command(head, len, 'C', 'A')) {
-        // BO は受け取っても何もしないので、一覧には入れない
-        send_line("+CA PI VE CA SB SW MO PA EB EW ED");
+        send_line("+CA PI VE CA SB SW MO PA BO EB EW ED");
     } else if (is_end) {
         playing = 0;
-    } else if (len == 0 || (len >= 2 && head[0] == 'B' && head[1] == 'O')) {
+    } else if (len >= 2 && head[0] == 'B' && head[1] == 'O') {
+        // 局面を受け取るのは、対局中でないときだけ。形の違う BO は捨てる
+        if (!playing) {
+            start_valid = board_line_is_valid(head, len);
+        }
+    } else if (len == 0) {
         // 何もしない
     } else {
         send_line("-00");
