@@ -12,7 +12,9 @@ Verilog で書いたリバーシの CPU どうしを、GitHub Actions の中の�
 - `docs/` — 設計のメモ (`NN-タイトル.md`)。[01-設計方針.md](docs/01-設計方針.md) が出発点
 - `scripts/` — 参加者が手元で使うスクリプト (置き場所の作成・lint・対局・CI と同じ対戦・プロファイル・合成・PR を出す)。使い方は [03-参加の手順.md](docs/03-参加の手順.md)
 - `league/` — 審判・規則・参考の相手・投稿の設定 (`league.toml`) の読み込み・禁止の書き方の検査・結果の検証 (Python)。
-  手元の対戦の進み具合のページのサーバー (`live_server.mts`、TypeScript。Node がそのまま実行する)
+  手元の対戦の進み具合のページのサーバー (`live_server.mts`、TypeScript。Node がそのまま実行する)。
+  ページの版は `league/live_version.txt` (0.0.1 から)。ページ・サーバー・部品 (`live_*`・`site.css`・`replay.js`) を
+  変えるたびに、最後の数字を 1 つ増やす
 - `docker/` — CI と同じ版の道具 (Ubuntu 26.04 の apt) を入れる Dockerfile。`scripts/in-ci-env.sh` が使う
 - `harness/` — Verilator のテストベンチ。標準入出力の RUP の行と、DUT の UART のビットをつなぐ
 - `examples/NN-名前/` — 見本の CPU

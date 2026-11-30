@@ -269,3 +269,4 @@ details.kifu[open] summary { border-bottom: none; }
 .live-dialog-buttons button { padding: 0.35rem 0.9rem; border-radius: 6px; cursor: pointer; }
 .live-sound { padding: 0.3rem 0.8rem; border: 1px solid color-mix(in srgb, currentColor 30%, transparent); border-radius: 6px; background: transparent; color: inherit; cursor: pointer; }
 .live-sound[aria-pressed="true"] { border-color: #2e9d5b; }
+.live-version { margin-left: 0.4rem; font-size: 0.8rem; font-weight: 400; opacity: 0.6; }
