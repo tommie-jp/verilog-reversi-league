@@ -323,7 +323,8 @@ expect_success "build: パラメータ THINK_CLOCKS の無い CPU は、その�
 expect_true "build: 変えないことを知らせる" grep -qF "考える時間は変えない" "$work/out.log"
 
 # battle.sh: 引数は、コンテナを起こす前に確かめる
-expect_failure "battle: -t が秒数でも ci でもなければ断る" "1〜99 の秒数か ci" scripts/battle.sh -t abc
+expect_failure "battle: -t が秒数でも ci でもなければ断る" "1〜79 の秒数か ci" scripts/battle.sh -t abc
+expect_failure "battle: -t が 79 秒を超えたら断る (THINK_CLOCKS が溢れる)" "1〜79 の秒数か ci" scripts/battle.sh -t 80
 expect_failure "battle: ポートが範囲の外なら断る" "1000〜65535 のポート" scripts/battle.sh -p 80
 
 echo

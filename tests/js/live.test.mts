@@ -1,6 +1,7 @@
 // league/live_core.mts・live_server.mts (進み具合のページ) の試験。node --test で動かす。
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import http from "node:http";
 import net from "node:net";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
@@ -125,18 +126,30 @@ test("1 手の持ち時間を pairs の行から取り出す", () => {
   });
 });
 
+test("打ち直しの頼みは、1〜79 秒の整数か ci だけを受け付ける", () => {
+  assert.equal(core.parseRestart('{"think": 60}'), 60);
+  assert.equal(core.parseRestart('{"think": "ci"}'), "ci");
+  for (const bad of ['{"think": 0}', '{"think": 80}', '{"think": 1.5}', '{"think": "60"}', '{"think": "rm -rf /"}', "[]", "null", "壊れた"]) {
+    assert.equal(core.parseRestart(bad), null, bad);
+  }
+});
+
 // ---- サーバー ----
 
-function startServer(t: TestContext): Promise<{ progress: string; port: number }> {
+function startServer(
+  t: TestContext,
+  withControl = false,
+): Promise<{ progress: string; control: string; port: number }> {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "live-test-"));
   const progress = path.join(directory, "progress.jsonl");
-  const { server, stop } = createServer(progress);
+  const control = path.join(directory, "restart-request");
+  const { server, stop } = createServer(progress, withControl ? control : null);
   t.after(() => {
     stop();
     fs.rmSync(directory, { recursive: true, force: true });
   });
   return new Promise((resolve) => {
-    server.listen(0, "127.0.0.1", () => resolve({ progress, port: (server.address() as AddressInfo).port }));
+    server.listen(0, "127.0.0.1", () => resolve({ progress, control, port: (server.address() as AddressInfo).port }));
   });
 }
 
@@ -227,4 +240,48 @@ test("よそのサイトのページからの WebSocket は断る", async (t: Te
     socket.on("close", () => resolve(text));
   });
   assert.match(head, /403 Forbidden/);
+});
+
+/** 打ち直しを頼む。fetch は Host と Origin を書き換えさせないので、http.request で送る。返すのは状態の番号。 */
+function restart(port: number, origin: string, body: string): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const request = http.request(
+      {
+        host: "127.0.0.1",
+        port,
+        path: "/api/restart",
+        method: "POST",
+        headers: { "Content-Type": "application/json", Origin: origin, Host: `localhost:${port}` },
+      },
+      (response) => {
+        response.resume();
+        response.on("end", () => resolve(response.statusCode ?? 0));
+      },
+    );
+    request.on("error", reject);
+    request.end(body);
+  });
+}
+
+test("打ち直しの頼みを、頼みのファイルに 1 行書く", async (t: TestContext) => {
+  const { control, port } = await startServer(t, true);
+  assert.equal(await restart(port, `http://localhost:${port}`, '{"think": 60}'), 202);
+  assert.equal(fs.readFileSync(control, "utf8"), "60\n");
+});
+
+test("よそのサイトのページからの打ち直しは断る", async (t: TestContext) => {
+  const { control, port } = await startServer(t, true);
+  assert.equal(await restart(port, "http://evil.example", '{"think": 60}'), 403);
+  assert.equal(fs.existsSync(control), false);
+});
+
+test("形の違う打ち直しの頼みは断り、ファイルを書かない", async (t: TestContext) => {
+  const { control, port } = await startServer(t, true);
+  assert.equal(await restart(port, `http://localhost:${port}`, '{"think": "60; rm -rf /"}'), 400);
+  assert.equal(fs.existsSync(control), false);
+});
+
+test("頼みのファイルを渡さないサーバーは、打ち直しを受け付けない", async (t: TestContext) => {
+  const { port } = await startServer(t);
+  assert.equal(await restart(port, `http://localhost:${port}`, '{"think": 60}'), 404);
 });
