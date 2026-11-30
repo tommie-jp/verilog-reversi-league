@@ -34,7 +34,7 @@ jobs:
   play:
     runs-on: ubuntu-26.04
     # 1 手に最大 10 秒考える CPU (シミュレーションの実時間で 1 局 7 分ほど) が何局も打てる長さにする
-    timeout-minutes: 120
+    timeout-minutes: 240
     permissions:
       contents: read
     steps:
