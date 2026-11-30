@@ -77,6 +77,47 @@ class RefereeTest(unittest.TestCase):
         result = play_game(quitter, GREEDY)
         self.assertEqual((result.winner, result.reason), ("white", "no_response"))
 
+    def test_times_are_none_without_a_clock(self) -> None:
+        # クロックを数えない相手 (参考の相手) の時間は記録しない。実時間は毎回変わるので
+        result = play_game(RANDOM, GREEDY)
+        self.assertEqual(result.times_us, [None] * len(result.moves))
+
+    def test_times_come_from_the_time_pipe(self) -> None:
+        # テストベンチは、返事までのクロック数を RUP_TIME_FD の口に書いてから返事を出す
+        clocked = program(
+            """
+            import os
+            if line == "SB":
+                os.write(int(os.environ["RUP_TIME_FD"]), b"27000\\n")
+                send(b"MOf5\\r\\n")
+            else:
+                sys.exit(0)
+            """
+        )
+        result = play_game(clocked, GREEDY)
+        self.assertEqual(result.moves[0], "f5")
+        self.assertEqual(result.times_us[0], 1000)  # 27,000 クロック = 1 ms
+        self.assertIsNone(result.times_us[1])
+
+    def test_time_pipe_garbage_is_not_recorded(self) -> None:
+        noisy = program(
+            """
+            import os
+            if line == "SB":
+                os.write(int(os.environ["RUP_TIME_FD"]), b"abc\\n")
+                send(b"MOf5\\r\\n")
+            else:
+                sys.exit(0)
+            """
+        )
+        self.assertIsNone(play_game(noisy, GREEDY).times_us[0])
+
+    def test_testbench_timeout_exit_code_is_a_timeout(self) -> None:
+        # テストベンチは、クロック数の上限を超えると終了コード 2 で終わる
+        slow = program("sys.exit(2)")
+        result = play_game(slow, GREEDY)
+        self.assertEqual((result.winner, result.reason), ("white", "timeout"))
+
     def test_resign_loses(self) -> None:
         resigner = program('if line == "SB": send(b"EN\\r\\n")')
         result = play_game(resigner, GREEDY)

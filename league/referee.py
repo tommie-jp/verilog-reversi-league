@@ -3,6 +3,7 @@
 - 合法手と終局は審判が自分で判定する。プログラムの申告 (BS など) は信じない。
 - 違反 (合法でない手・書式の違反・時間切れ・応答なし) は、その局の負けにする。
 - 考える時間の上限は、Verilog ならテストベンチ (harness/) がクロック数で数える。
+  制限時間は 1 手 1 分 (16.2 億クロック)。テストベンチは数えたクロック数を審判に渡し、審判は棋譜に時間を残す。
   審判の実時間の上限は、止まったプログラムを打ち切るための予備。
 
 使い方:
@@ -24,7 +25,17 @@ from dataclasses import asdict, dataclass, field
 
 from league.board import BLACK, WHITE, Board, other, parse_square, square_name
 
-DEFAULT_MOVE_TIMEOUT_S = 60.0
+# 1 手の実時間の上限。CPU の制限時間 (1 手 1 分) は、テストベンチがクロック数で数える。
+# こちらは、プログラムが固まったときに対局を終わらせるための保険で、シミュレーションが遅くても届かない長さにする
+DEFAULT_MOVE_TIMEOUT_S = 600.0
+# Tang Nano 9K のクロック。クロック数を時間に直すのに使う
+CLOCK_HZ = 27_000_000
+# テストベンチに、返事までのクロック数を書く口 (ファイル記述子) の番号を伝える環境変数。
+# CPU の出力 (標準出力) とは別の口なので、CPU は時間を偽れない
+TIME_FD_ENV = "RUP_TIME_FD"
+# テストベンチが、クロック数の上限を超えたときの終了コード (harness/harness.cpp の kExitTimeout)
+EXIT_CODE_TIMEOUT = 2
+MAX_CLOCK_DIGITS = 18
 MAX_LINE_BYTES = 256
 # 手を待つ間に読み流してよい行 (ST・BS・+PI など) の数
 MAX_IGNORED_LINES = 64
@@ -70,6 +81,12 @@ class GameResult:
     black_discs: int
     white_discs: int
     moves: list[str] = field(default_factory=list)
+    # 手ごとの、返事までの時間 (マイクロ秒)。クロックを数えない相手 (参考の相手) の手は None
+    times_us: list[int | None] = field(default_factory=list)
+
+
+def clocks_to_us(clocks: int) -> int:
+    return round(clocks * 1_000_000 / CLOCK_HZ)
 
 
 class Program:
@@ -77,12 +94,22 @@ class Program:
 
     def __init__(self, command: list[str], name: str) -> None:
         self.name = name
-        self._proc = subprocess.Popen(
-            command,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=None,  # テストベンチの「時間切れ」などの表示をそのまま見せる
-        )
+        self._time_fd, child_time_fd = os.pipe()
+        try:
+            self._proc = subprocess.Popen(
+                command,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=None,  # テストベンチの「時間切れ」などの表示をそのまま見せる
+                pass_fds=(child_time_fd,),
+                env={**os.environ, TIME_FD_ENV: str(child_time_fd)},
+            )
+        except BaseException:
+            os.close(self._time_fd)
+            raise
+        finally:
+            os.close(child_time_fd)
+        os.set_blocking(self._time_fd, False)
         assert self._proc.stdin is not None and self._proc.stdout is not None
         self._stdin = self._proc.stdin
         self._stdout_fd = self._proc.stdout.fileno()
@@ -111,7 +138,7 @@ class Program:
                     continue
                 chunk = os.read(self._stdout_fd, 4096)
                 if not chunk:
-                    raise Violation(REASON_NO_RESPONSE, f"{self.name} が答えずに終わった")
+                    raise self._ended()
                 self._buffer += chunk
         raw, self._buffer = self._buffer.split(b"\n", 1)
         if not raw.endswith(b"\r"):
@@ -121,7 +148,32 @@ class Program:
         except UnicodeDecodeError as error:
             raise Violation(REASON_BAD_LINE, f"{self.name} の行に ASCII でない文字: {raw!r}") from error
 
+    def _ended(self) -> Violation:
+        """答えずに終わった理由。テストベンチがクロック数の上限で終わったのなら、時間切れ。"""
+        try:
+            code = self._proc.wait(timeout=EXIT_GRACE_S)
+        except subprocess.TimeoutExpired:
+            code = None
+        if code == EXIT_CODE_TIMEOUT:
+            return Violation(REASON_TIMEOUT, f"{self.name} が制限時間までに答えない")
+        return Violation(REASON_NO_RESPONSE, f"{self.name} が答えずに終わった")
+
+    def take_time_us(self) -> int | None:
+        """直前の返事までの時間。テストベンチは、返事の行を出す前にクロック数を時間の口に書く。
+
+        クロックを数えないプログラム (参考の相手) は何も書かないので None。数でないものも記録しない。
+        """
+        try:
+            data = os.read(self._time_fd, 4096)
+        except BlockingIOError:
+            return None
+        lines = data.split(b"\n")[:-1]  # 改行で終わっていない切れ端は使わない
+        if not lines or not lines[-1].isdigit() or len(lines[-1]) > MAX_CLOCK_DIGITS:
+            return None
+        return clocks_to_us(int(lines[-1]))
+
     def close(self) -> None:
+        os.close(self._time_fd)
         try:
             self._stdin.close()
         except OSError:
@@ -182,6 +234,7 @@ def play_game(
     }
     board = Board.initial()
     moves: list[str] = []
+    times_us: list[int | None] = []
     color = BLACK
     winner, reason, detail = "", REASON_NORMAL, ""
     try:
@@ -196,6 +249,7 @@ def play_game(
                 winner, reason, detail = other(color), violation.reason, violation.detail
                 break
             moves.append(forward[2:] if forward.startswith("MO") else "pass")
+            times_us.append(mover.take_time_us())
             if board.is_over():
                 break
             try:
@@ -224,6 +278,7 @@ def play_game(
         black_discs=board.count(BLACK),
         white_discs=board.count(WHITE),
         moves=moves,
+        times_us=times_us,
     )
 
 

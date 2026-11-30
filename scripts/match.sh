@@ -6,7 +6,10 @@
 #   CPU 名を省くと、league.toml で active = true の CPU を全部打たせる。
 #   相手は ref/random (でたらめ)・ref/greedy (欲張り) など。-o を省くと参考の相手の全員。
 #   -o は何回でも書ける。
-# 結果の表を表示し、build/<ID>/match.json にも残す。
+# 結果の表を表示し、build/<ID>/match.json にも残す。棋譜には、手ごとの返事までの時間も残る。
+#
+# 制限時間は 1 手 1 分 (27 MHz で 16.2 億クロック)。シミュレーションの 1 分は、実時間でも 1 分ほどかかる。
+# 環境変数 MAX_CLOCKS で、1 手のクロック数の上限を変えられる (試すときに短くする)。
 set -euo pipefail
 here="$(dirname "${BASH_SOURCE[0]}")"
 # shellcheck source=scripts/lib.sh
@@ -36,7 +39,12 @@ done
 
 result="$BUILD_DIR/$id/match.json"
 echo "== 対局"
-python3 -m league.run "${challengers[@]}" "${opponents[@]}" --build "$BUILD_DIR" --output "$result"
+limit=()
+if [[ -n "${MAX_CLOCKS:-}" ]]; then
+    [[ "$MAX_CLOCKS" =~ ^[1-9][0-9]*$ ]] || die "MAX_CLOCKS には正の整数を渡してください: $MAX_CLOCKS"
+    limit=(--max-clocks "$MAX_CLOCKS")
+fi
+python3 -m league.run "${challengers[@]}" "${opponents[@]}" "${limit[@]}" --build "$BUILD_DIR" --output "$result"
 echo
 python3 -m league.results markdown "$result"
 
