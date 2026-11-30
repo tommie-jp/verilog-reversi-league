@@ -10,12 +10,12 @@ from collections.abc import Callable
 from typing import TextIO
 
 from league.board import BLACK, WHITE, Board, bits_to_indices, other, parse_square, square_name
+from league.openings import BOARD_PREFIX, parse_board_line
 
 # (局面, 自分の色, 合法手のマスの番号の並び) から、打つマスの番号を選ぶ
 Chooser = Callable[[Board, str, list[int]], int]
 
-# BO は受け取っても何もしないので、一覧には入れない
-CAPABILITIES = "PI VE CA SB SW MO PA EB EW ED"
+CAPABILITIES = "PI VE CA SB SW MO PA BO EB EW ED"
 
 
 LINE_END = b"\r\n"
@@ -29,6 +29,7 @@ class Player:
         self._board = Board.initial()
         self._color = BLACK
         self._playing = False  # 対局中 (SB・SW から EB・EW・ED まで)
+        self._start: Board | None = None  # BO で渡された、次の対局の開始局面
 
     def _send(self, line: str) -> None:
         self._out.write(line + "\r\n")
@@ -57,7 +58,8 @@ class Player:
             return
         if line in ("SB", "SW"):
             self._playing = True
-            self._board = Board.initial()
+            self._board = self._start or Board.initial()
+            self._start = None
             self._color = BLACK if line == "SB" else WHITE
             if line == "SB":
                 self._move()
@@ -76,8 +78,10 @@ class Player:
             self._send("+CA " + CAPABILITIES)
         elif line in ("EB", "EW", "ED"):
             self._playing = False
-        elif line.startswith("BO"):
-            pass
+        elif line.startswith(BOARD_PREFIX):
+            # 対局中でないときだけ受け取る (RUP §11)。形の違う BO は捨てる
+            if not self._playing:
+                self._start = parse_board_line(line)
         else:
             self._send("-00")
 

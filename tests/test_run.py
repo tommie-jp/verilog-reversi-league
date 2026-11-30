@@ -3,6 +3,7 @@
 import unittest
 
 from league.opponents import REFERENCE_OPPONENTS
+from league.results import validate
 from league.run import Contestant, challenge_pairs, play_pairs, round_robin_pairs
 
 
@@ -87,6 +88,20 @@ class PlayPairsTest(unittest.TestCase):
         pairs = round_robin_pairs([greedy, random], []) * 2
         results = play_pairs(pairs, [greedy, random], [greedy, random], jobs=4)
         self.assertEqual([(g["black"], g["white"]) for g in results["games"]], names(pairs))
+
+    def test_every_pair_plays_from_every_opening(self) -> None:
+        greedy = Contestant("alice/greedy", "hdl", REFERENCE_OPPONENTS["greedy"])
+        random = Contestant("bob/random", "hdl", REFERENCE_OPPONENTS["random"])
+        pairs = round_robin_pairs([greedy, random], [])
+        openings = [["f5", "d6"], ["f5", "f6", "e6", "f4"]]
+
+        results = play_pairs(pairs, [greedy, random], [greedy, random], openings=openings)
+
+        games = results["games"]
+        self.assertEqual([(g["black"], g["white"]) for g in games], names(pairs) * 2)
+        self.assertEqual([g["moves"][:2] for g in games[:2]], [openings[0]] * 2)
+        self.assertEqual([g["moves"][:4] for g in games[2:]], [openings[1]] * 2)
+        validate(results)  # 結果の形は、初期局面から打った局と同じ
 
 
 if __name__ == "__main__":

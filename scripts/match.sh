@@ -2,10 +2,12 @@
 # ⑤ 自分の CPU を、手元で参考の相手と打たせる。黒と白を入れ替えて 2 局ずつ打つ。
 # CI の対戦と同じ審判 (league/referee.py) とテストベンチを使う。
 #
-# 使い方: scripts/match.sh [-o 相手] [CPU 名...]
+# 使い方: scripts/match.sh [-o 相手] [-s 開始局面のファイル] [CPU 名...]
 #   CPU 名を省くと、league.toml で active = true の CPU を全部打たせる。
 #   相手は ref/random (でたらめ)・ref/greedy (欲張り) など。-o を省くと参考の相手の全員。
 #   -o は何回でも書ける。
+#   -s を付けると、ファイルの開始局面の 1 つずつから 2 局ずつ打たせる (強さを比べるとき用)。
+#   打つ全員が RUP の BO を受け取れなければならない。ファイルは python3 -m league.openings で作れる。
 # 結果の表を表示し、build/<ID>/match.json にも残す。棋譜には、手ごとの考える時間も残る。
 #
 # 制限時間は 1 手 1 分 (27 MHz で 16.2 億クロック)。シミュレーションの 1 分は、実時間でも 1 分ほどかかる。
@@ -15,11 +17,17 @@ here="$(dirname "${BASH_SOURCE[0]}")"
 # shellcheck source=scripts/lib.sh
 source "$here/lib.sh"
 
+usage="使い方: scripts/match.sh [-o 相手] [-s 開始局面のファイル] [CPU 名...]"
 opponents=()
-while getopts "o:" opt; do
+openings=()
+while getopts "o:s:" opt; do
     case "$opt" in
     o) opponents+=(--opponent "$OPTARG") ;;
-    *) die "使い方: scripts/match.sh [-o 相手] [CPU 名...]" ;;
+    s)
+        [[ -f "$OPTARG" ]] || die "開始局面のファイルがありません: $OPTARG"
+        openings=(--openings "$(realpath "$OPTARG")")
+        ;;
+    *) die "$usage" ;;
     esac
 done
 shift $((OPTIND - 1))
@@ -44,7 +52,7 @@ if [[ -n "${MAX_CLOCKS:-}" ]]; then
     [[ "$MAX_CLOCKS" =~ ^[1-9][0-9]*$ ]] || die "MAX_CLOCKS には正の整数を渡してください: $MAX_CLOCKS"
     limit=(--max-clocks "$MAX_CLOCKS")
 fi
-python3 -m league.run "${challengers[@]}" "${opponents[@]}" "${limit[@]}" --build "$BUILD_DIR" --output "$result"
+python3 -m league.run "${challengers[@]}" "${opponents[@]}" "${openings[@]}" "${limit[@]}" --build "$BUILD_DIR" --output "$result"
 echo
 python3 -m league.results markdown "$result"
 

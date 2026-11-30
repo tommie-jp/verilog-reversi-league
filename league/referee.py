@@ -7,9 +7,11 @@
   考える時間に、返事を UART で送る時間は入らない (harness/harness.cpp の先頭を参照)。
   審判の実時間の上限は、止まったプログラムを打ち切るための予備。
 - 手を送る前に STATUS の行 (ST d=<深さ>) が来れば、読んだ深さとして棋譜に残す。CPU の申告なので、判定には使わない。
+- 開始局面 (序盤の手の並び) を渡すと、その局面を BO の行で両方に渡してから打たせる (手元で強さを比べるとき用)。
+  棋譜の頭には序盤の手が入り、その手の時間と深さは None。BO を受け取れないプログラムとは打たせない。
 
 使い方:
-    python3 -m league.referee --black "<コマンド>" --white "<コマンド>" [--verbose]
+    python3 -m league.referee --black "<コマンド>" --white "<コマンド>" [--opening f5d6c3d3] [--verbose]
 結果を JSON で標準出力に出す。
 """
 
@@ -28,6 +30,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 
 from league.board import BLACK, WHITE, Board, other, parse_square, square_name
+from league.openings import BOARD_PREFIX, board_line, opening_board, parse_opening
 
 # 1 手の実時間の上限。CPU の制限時間 (1 手 1 分) は、テストベンチがクロック数で数える。
 # こちらは、プログラムが固まったときに対局を終わらせるための保険で、シミュレーションが遅くても届かない長さにする
@@ -51,6 +54,10 @@ IGNORED_PREFIXES = ("+", "-", "ST", "BS", "RE", "RS", "X")
 # 読んだ深さを知らせる STATUS の行 (RUP の ST<text>)。深さは 1〜64 手
 DEPTH_PATTERN = re.compile(r"ST d=([0-9]{1,2})(?: .*)?", re.ASCII)
 MAX_DEPTH = 64
+
+# 受け取れる行の一覧を聞く行と、その返事の頭 (RUP の CA)
+CAPABILITY_QUERY = "CA"
+CAPABILITY_REPLY_PREFIX = "+CA "
 
 # 終局の理由
 REASON_NORMAL = "normal"
@@ -206,6 +213,25 @@ class Program:
             self._proc.wait()
 
 
+class UnsupportedOpening(Exception):
+    """開始局面を受け取れない (BO に対応していない) プログラム。違反ではなく、使い方の誤り。"""
+
+
+def _require_board_support(program: Program, timeout_s: float, log: list[str]) -> None:
+    """プログラムが BO を受け取れるかを CA で確かめる。受け取れなければ UnsupportedOpening。"""
+    program.send(CAPABILITY_QUERY)
+    for _ in range(MAX_IGNORED_LINES):
+        line = program.read_line(timeout_s)
+        log.append(f"{program.name} > {line}")
+        if line.startswith(CAPABILITY_REPLY_PREFIX):
+            break
+    else:
+        raise UnsupportedOpening(f"{program.name} が CA に答えない")
+    if BOARD_PREFIX not in line.removeprefix(CAPABILITY_REPLY_PREFIX).split():
+        raise UnsupportedOpening(f"{program.name} は BO を受け取れないので、開始局面を変えて打たせられない")
+    program.take_time_us()  # CA の返事にかかった時間は、棋譜に入れない
+
+
 def parse_depth(line: str) -> int | None:
     """ST d=<深さ> の行から、読んだ深さを取り出す。形が違うか、深さがありえなければ None。"""
     match = DEPTH_PATTERN.fullmatch(line)
@@ -262,20 +288,36 @@ def play_game(
     move_timeout_s: float = DEFAULT_MOVE_TIMEOUT_S,
     log: list[str] | None = None,
     on_move: Callable[[MoveReport], None] | None = None,
+    opening: list[str] | None = None,
 ) -> GameResult:
-    """1 局打たせて結果を返す。on_move を渡すと、1 手 (パスも) 進むたびに呼ぶ。"""
+    """1 局打たせて結果を返す。on_move を渡すと、1 手 (パスも) 進むたびに呼ぶ。
+
+    opening (初期局面からの手の並び) を渡すと、その局面から打たせる。
+    合法でない並びなら OpeningError、BO を受け取れないプログラムがあれば UnsupportedOpening。
+    on_move の手の番号は、opening の手も数えた番号になる。
+    """
     log = [] if log is None else log
+    opening = [] if opening is None else opening
+    start = opening_board(opening) if opening else Board.initial()
     programs = {
         BLACK: Program(black_command, black_name),
         WHITE: Program(white_command, white_name),
     }
-    board = Board.initial()
-    moves: list[str] = []
-    times_us: list[int | None] = []
-    depths: list[int | None] = []
+    board = start
+    moves: list[str] = list(opening)
+    times_us: list[int | None] = [None] * len(opening)
+    depths: list[int | None] = [None] * len(opening)
     color = BLACK
     winner, reason, detail = "", REASON_NORMAL, ""
     try:
+        if opening:
+            # 白から先に確かめて渡す。黒は SB を受けるとすぐ考え始める
+            for program in (programs[WHITE], programs[BLACK]):
+                try:
+                    _require_board_support(program, move_timeout_s, log)
+                    program.send(board_line(start))
+                except Violation as violation:
+                    raise UnsupportedOpening(f"開始局面を渡せない: {violation.detail}") from violation
         programs[BLACK].send("SB")
         programs[WHITE].send("SW")
         while not board.is_over():
@@ -340,6 +382,7 @@ def main() -> None:
     parser.add_argument("--black-name", default=BLACK)
     parser.add_argument("--white-name", default=WHITE)
     parser.add_argument("--timeout", type=float, default=DEFAULT_MOVE_TIMEOUT_S, help="1 手の実時間の上限 (秒)")
+    parser.add_argument("--opening", default="", help="開始局面。初期局面からの手の並び (例: f5d6c3d3)")
     parser.add_argument("--verbose", action="store_true", help="やりとりした行を標準エラーに出す")
     args = parser.parse_args()
 
@@ -351,6 +394,7 @@ def main() -> None:
         args.white_name,
         args.timeout,
         log,
+        parse_opening(args.opening),
     )
     if args.verbose:
         print("\n".join(log), file=sys.stderr)

@@ -7,7 +7,7 @@
 使い方:
     python3 -m league.run --challenger alice/01-verilog-legal-min [--challenger alice/v2] \\
         [--opponent bob/fast ...] [--opponent ref/random ...] [--all-opponents | --only-challengers] \\
-        [--build build] [--max-clocks N] [--jobs N] [--output results.json]
+        [--openings openings.txt] [--build build] [--max-clocks N] [--jobs N] [--output results.json]
     python3 -m league.run --round-robin [--build build] [--max-clocks N] [--jobs N] [--output results.json]
 --opponent を省くと、参考の相手の全員と打つ。--all-opponents なら、main にいる全員の対戦に出す CPU とも打ち、
 挑戦する CPU どうしも打つ (同じ参加者の CPU どうしも打つ)。
@@ -15,6 +15,8 @@
 --round-robin は、main にいる全員の対戦に出す CPU どうしと、参考の相手とを、1 組 2 局ずつ打たせる (順位表用)。
 --progress <ファイル> を付けると、1 手ごとの進み具合をそのファイルに書き足す (python3 -m league.progress で見る)。
 --output も付けていれば、1 局終わるたびに、そこまでに終わった局の結果を --output に書く。
+--openings を付けると、ファイルの開始局面の 1 つずつから、どの組も 2 局ずつ打たせる (手元で強さを比べるとき用。
+league/openings.py を参照)。打つ全員が RUP の BO を受け取れなければならない。--round-robin とは一緒に使えない。
 --jobs を付けると、その数の局を同時に打たせる。考える時間はクロック数で数えるので、同時に打っても結果は変わらない。
 """
 
@@ -29,9 +31,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from league.entries import all_active_cpus
+from league.openings import OpeningError, load_openings
 from league.opponents import REFERENCE_OPPONENTS
 from league.progress import ProgressWriter
-from league.referee import CLOCK_HZ, GameResult, MoveReport, play_game
+from league.referee import CLOCK_HZ, GameResult, MoveReport, UnsupportedOpening, play_game
 from league.results import MAX_DETAIL_CHARS, RESULTS_VERSION
 
 REFERENCE_PREFIX = "ref/"
@@ -88,6 +91,8 @@ def game_record(result: GameResult) -> dict[str, object]:
 
 
 Pair = tuple[Contestant, Contestant]  # (黒, 白)
+Opening = list[str]  # 初期局面からの手の並び。空なら初期局面から打つ
+INITIAL_POSITION: list[Opening] = [[]]
 
 
 def both_colors(a: Contestant, b: Contestant) -> list[Pair]:
@@ -132,9 +137,12 @@ def round_robin_pairs(cpus: list[Contestant], references: list[Contestant]) -> l
     return pairs
 
 
-def play_pair(pair: Pair, index: int = 0, progress: ProgressWriter | None = None) -> dict[str, object]:
-    """1 局打たせる。progress を渡すと、1 手ごとと終局を、pairs の中の番号 index の局として書き足す。"""
+def play_pair(
+    pair: Pair, opening: Opening | None = None, index: int = 0, progress: ProgressWriter | None = None
+) -> dict[str, object]:
+    """1 局打たせる。progress を渡すと、1 手ごとと終局を、打つ局の並びの中の番号 index の局として書き足す。"""
     black, white = pair
+    opening = [] if opening is None else opening
 
     def report(move: MoveReport) -> None:
         if progress is not None:
@@ -148,7 +156,7 @@ def play_pair(pair: Pair, index: int = 0, progress: ProgressWriter | None = None
                 depth=move.depth,
             )
 
-    result = play_game(black.command, white.command, black.name, white.name, on_move=report)
+    result = play_game(black.command, white.command, black.name, white.name, on_move=report, opening=opening)
     if progress is not None:
         progress.end(
             index,
@@ -157,8 +165,9 @@ def play_pair(pair: Pair, index: int = 0, progress: ProgressWriter | None = None
             black_discs=result.black_discs,
             white_discs=result.white_discs,
         )
+    start = f" [{''.join(opening)}]" if opening else ""
     print(
-        f"{black.name} (黒) {result.black_discs}-{result.white_discs} {white.name} (白): "
+        f"{black.name} (黒) {result.black_discs}-{result.white_discs} {white.name} (白){start}: "
         f"{result.winner} {result.reason} {result.detail}",
         file=sys.stderr,
         flush=True,
@@ -178,24 +187,31 @@ def play_pairs(
     challengers: list[Contestant],
     everyone: list[Contestant],
     jobs: int = 1,
+    openings: list[Opening] | None = None,
     progress: ProgressWriter | None = None,
     on_game_done: Callable[[dict[str, object]], None] | None = None,
 ) -> dict[str, object]:
-    """pairs を打たせる。jobs 局を同時に打たせても、games の並びは pairs の並びのまま。
+    """pairs を、openings の開始局面の 1 つずつから打たせる (省くと初期局面から)。
 
+    jobs 局を同時に打たせても、games の並びは変わらない (開始局面ごとに、pairs の並びのまま)。
     progress を渡すと、1 手ごとの進み具合を書き足す。
     on_game_done を渡すと、1 局終わるたびに、そこまでに終わった局だけの結果で呼ぶ。
     """
+    openings = INITIAL_POSITION if openings is None else openings
+    schedule = [(pair, opening) for opening in openings for pair in pairs]
     if progress is not None:
-        progress.pairs([(black.name, white.name) for black, white in pairs])
+        progress.pairs([(black.name, white.name) for (black, white), _ in schedule])
     finished: dict[int, dict[str, object]] = {}
     with ThreadPoolExecutor(max_workers=jobs) as pool:
-        futures = {pool.submit(play_pair, pair, index, progress): index for index, pair in enumerate(pairs)}
+        futures = {
+            pool.submit(play_pair, pair, opening, index, progress): index
+            for index, (pair, opening) in enumerate(schedule)
+        }
         for future in as_completed(futures):
             finished = {**finished, futures[future]: future.result()}
             if on_game_done is not None:
                 on_game_done(results_record([finished[i] for i in sorted(finished)], challengers, everyone))
-    return results_record([finished[i] for i in range(len(pairs))], challengers, everyone)
+    return results_record([finished[i] for i in range(len(schedule))], challengers, everyone)
 
 
 @dataclass(frozen=True)
@@ -211,11 +227,18 @@ def run_league(
     opponents: list[Contestant],
     among_challengers: bool = False,
     jobs: int = 1,
+    openings: list[Opening] | None = None,
     reporting: Reporting = Reporting(),
 ) -> dict[str, object]:
     pairs = challenge_pairs(challengers, opponents, among_challengers)
     return play_pairs(
-        pairs, challengers, challengers + opponents, jobs, reporting.progress, reporting.on_game_done
+        pairs,
+        challengers,
+        challengers + opponents,
+        jobs,
+        openings=openings,
+        progress=reporting.progress,
+        on_game_done=reporting.on_game_done,
     )
 
 
@@ -227,13 +250,18 @@ def run_round_robin(
         raise SystemExit("エラー: 対戦に出す CPU が 1 つもありません")
     references = [reference_contestant(REFERENCE_PREFIX + key) for key in REFERENCE_OPPONENTS]
     pairs = round_robin_pairs(cpus, references)
-    return play_pairs(pairs, cpus, cpus + references, jobs, reporting.progress, reporting.on_game_done)
+    return play_pairs(
+        pairs, cpus, cpus + references, jobs, progress=reporting.progress, on_game_done=reporting.on_game_done
+    )
 
 
 def run_challenge(args: argparse.Namespace, reporting: Reporting = Reporting()) -> dict[str, object]:
     challengers = [hdl_contestant(name, args.build, args.max_clocks) for name in args.challenger]
+    openings = load_openings(args.openings) if args.openings else None
     if args.only_challengers:
-        return run_league(challengers, [], among_challengers=True, jobs=args.jobs, reporting=reporting)
+        return run_league(
+            challengers, [], among_challengers=True, jobs=args.jobs, openings=openings, reporting=reporting
+        )
     names = list(args.opponent) or [REFERENCE_PREFIX + key for key in REFERENCE_OPPONENTS]
     if args.all_opponents:
         names += [REFERENCE_PREFIX + key for key in REFERENCE_OPPONENTS]
@@ -241,7 +269,12 @@ def run_challenge(args: argparse.Namespace, reporting: Reporting = Reporting()) 
     unique = list(dict.fromkeys(name for name in names if name not in args.challenger))
     opponents = [contestant(name, args.build, args.max_clocks) for name in unique]
     return run_league(
-        challengers, opponents, among_challengers=args.all_opponents, jobs=args.jobs, reporting=reporting
+        challengers,
+        opponents,
+        among_challengers=args.all_opponents,
+        jobs=args.jobs,
+        openings=openings,
+        reporting=reporting,
     )
 
 
@@ -262,6 +295,7 @@ def main() -> None:
     parser.add_argument("--max-clocks", type=int, default=DEFAULT_MAX_CLOCKS)
     parser.add_argument("--round-robin", action="store_true", help="main の全員の総当たり (順位表用)")
     parser.add_argument("--jobs", type=int, default=1, help="同時に打たせる局の数")
+    parser.add_argument("--openings", type=Path, help="開始局面のファイル (手元で強さを比べるとき用)")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--progress", type=Path, help="1 手ごとの進み具合を書き足すファイル (league.progress で見る)")
     args = parser.parse_args()
@@ -276,13 +310,18 @@ def main() -> None:
     if args.round_robin:
         if args.challenger or args.opponent or args.all_opponents or args.only_challengers:
             parser.error("--round-robin は --challenger・--opponent・--all-opponents・--only-challengers と一緒に使えません")
+        if args.openings:
+            parser.error("--round-robin は --openings と一緒に使えません (順位表の局は初期局面から打ちます)")
         results = run_round_robin(args.build, args.max_clocks, args.jobs, reporting)
     elif args.only_challengers and (args.opponent or args.all_opponents):
         parser.error("--only-challengers は --opponent・--all-opponents と一緒に使えません")
     elif args.only_challengers and len(args.challenger) < 2:
         parser.error("--only-challengers には --challenger を 2 つ以上付けてください")
     elif args.challenger:
-        results = run_challenge(args, reporting)
+        try:
+            results = run_challenge(args, reporting)
+        except (OpeningError, UnsupportedOpening, OSError) as error:
+            raise SystemExit(f"エラー: {error}") from error
     else:
         parser.error("--challenger か --round-robin を付けてください")
     if args.output:
