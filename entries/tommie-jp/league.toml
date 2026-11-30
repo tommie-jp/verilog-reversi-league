@@ -7,3 +7,6 @@ active = true
 
 [cpus.03-riscv-alpha-beta]
 active = true
+
+[cpus.04-verilog-alpha-beta]
+active = true
