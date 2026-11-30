@@ -42,6 +42,7 @@
   const dialog = document.getElementById("live-dialog");
   const dialogText = document.getElementById("live-dialog-text");
   const soundButton = document.getElementById("live-sound");
+  const pageVersion = document.querySelector('meta[name="live-version"]')?.content ?? "";
   // 持ち時間の欄を、人が触る前だけ、いまの設定で埋める
   let controlTouched = false;
   let pendingThink = null;
@@ -434,6 +435,11 @@
     };
     socket.onmessage = function (event) {
       const message = JSON.parse(event.data);
+      // サーバーが新しくなっていたら (版が違えば)、ページを読み直して新しい HTML と JavaScript にする
+      if (message.version && pageVersion && message.version !== pageVersion) {
+        location.reload();
+        return;
+      }
       games = message.games;
       settings = message.settings ?? settings;
       soundChanges(games);
