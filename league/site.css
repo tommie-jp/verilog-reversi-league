@@ -118,6 +118,17 @@ footer.wrap { color: var(--muted); font-size: 0.8rem; padding-top: 8px; padding-
 
 tr.has-extra td { border-bottom: none; }
 tr.extra td { padding-top: 0; white-space: normal; }
+/* 対戦表の「勝-敗-分」から飛んだ先の 2 局 (replay.js が印を付ける) */
+tr.is-target td { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+tr.is-target { scroll-margin-top: 12px; }
+/* 対戦表は番号だけの小さな表にし、名前は凡例に出す */
+.matrix-legend { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 0.9rem; }
+.legend-number { display: inline-block; min-width: 2.2em; color: var(--muted); font-weight: 700; }
+.scroll:has(> table.matrix) { width: fit-content; max-width: 100%; }
+table.matrix { width: auto; }
+table.matrix th, table.matrix td { padding: 6px 10px; text-align: center; }
+table.matrix th span[title], table.matrix tbody td:first-child { color: var(--muted); font-weight: 700; cursor: help; }
+td a.win, td a.loss, td a.even { text-decoration: underline dotted; text-underline-offset: 3px; }
 .kifu summary { padding: 0 0 0 2.2em; font-weight: 400; font-size: 0.85rem; color: var(--link); }
 details.kifu { border: none; background: none; margin: 0; }
 details.kifu[open] summary { border-bottom: none; }

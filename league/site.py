@@ -94,10 +94,17 @@ def rate(row: dict[str, Any]) -> str:
     return f"{row['points'] / row['games'] * 100:.1f}%" if row["games"] else "—"
 
 
-def table(headers: list[str], rows: list[list[str]], numeric_from: int = 99, extras: list[str] | None = None) -> str:
+def table(
+    headers: list[str],
+    rows: list[list[str]],
+    numeric_from: int = 99,
+    extras: list[str] | None = None,
+    class_name: str = "",
+) -> str:
     """セルの中身は呼ぶ側で escape 済みの HTML。numeric_from 列目からは右寄せ。
 
     extras を渡すと、各行の下に表の幅いっぱいの行を足して、その HTML を置く (空文字なら足さない)。
+    class_name を渡すと、<table> にその class を付ける。
     """
     head = "".join(f'<th{" class=num" if i >= numeric_from else ""}>{h}</th>' for i, h in enumerate(headers))
     body = []
@@ -106,7 +113,11 @@ def table(headers: list[str], rows: list[list[str]], numeric_from: int = 99, ext
         body.append(f'<tr class="has-extra">{cells}</tr>' if extra else f"<tr>{cells}</tr>")
         if extra:
             body.append(f'<tr class="extra"><td colspan="{len(headers)}">{extra}</td></tr>')
-    return f'<div class="scroll"><table><thead><tr>{head}</tr></thead><tbody>{"".join(body)}</tbody></table></div>'
+    table_class = f' class="{class_name}"' if class_name else ""
+    return (
+        f'<div class="scroll"><table{table_class}><thead><tr>{head}</tr></thead>'
+        f'<tbody>{"".join(body)}</tbody></table></div>'
+    )
 
 
 # ---- 各節 ----
@@ -153,32 +164,76 @@ def standings_section(results: Results, repo: str) -> str:
     return "\n".join(parts)
 
 
-def matrix_cell(record: Record | None, same: bool) -> str:
+def matrix_cell(record: Record | None, same: bool, kifu: int | None = None) -> str:
+    """kifu (その組の最初の局の番号) を渡すと、「勝-敗-分」をその組の棋譜へのリンクにする。"""
     if same:
         return '<span class="muted">—</span>'
     if record is None:
         return ""
     wins, losses, draws = record["wins"], record["losses"], record["draws"]
     mood = "win" if wins > losses else "loss" if wins < losses else "even"
-    return f'<span class="{mood}">{wins}-{losses}-{draws}</span>'
+    text = f"{wins}-{losses}-{draws}"
+    if kifu is None:
+        return f'<span class="{mood}">{text}</span>'
+    return f'<a class="{mood}" href="#{kifu_id(kifu)}" title="この組の棋譜を開く">{text}</a>'
+
+
+def kifu_id(number: int) -> str:
+    """成績のページの、局 (1 から数える番号) の棋譜の id。"""
+    return f"kifu-{number}"
+
+
+def pair_starts(results: Results) -> dict[tuple[str, str], int]:
+    """(自分, 相手) ごとの、その組の最初の局の番号 (1 から数える)。両方の向きで引ける。"""
+    first: dict[frozenset[str], int] = {}
+    for number, game in enumerate(results["games"], start=1):
+        first.setdefault(frozenset((game["black"], game["white"])), number)
+    return {
+        (game[side], game[other_side]): first[frozenset((game["black"], game["white"]))]
+        for game in results["games"]
+        for side, other_side in (("black", "white"), ("white", "black"))
+    }
+
+
+def matrix_label(number: int, name: str) -> str:
+    """対戦表の行と欄の見出し。番号 (#1, #2, …) だけを出し、名前はマウスを載せたときに出す。"""
+    return f'<span title="{escape(name)}">#{number}</span>'
+
+
+def matrix_legend(columns: list[str], kinds: dict[str, str], repo: str) -> str:
+    """対戦表の番号と CPU の名前の凡例。"""
+    items = "".join(
+        f'<li><span class="legend-number">#{number}</span> {player_link(name, kinds[name], repo)}</li>'
+        for number, name in enumerate(columns, start=1)
+    )
+    return f'<ul class="matrix-legend">{items}</ul>'
 
 
 def matrix_section(results: Results, repo: str) -> str:
+    """対戦表。CPU の名前は凡例にまとめて番号を振り (順位の順、参考の相手は後)、行と欄には番号だけを書く。"""
     kinds = results["players"]
     rows_names = [row["name"] for row in ranking(results)]
     columns = rows_names + sorted(n for n, k in kinds.items() if k == "reference")
+    numbers = {name: number for number, name in enumerate(columns, start=1)}
     pairs = head_to_head(results)
-    headers = ["", *(player_link(n, kinds[n], repo) for n in columns)]
+    # 棋譜のある回 (version 2 から) は、「勝-敗-分」を押すとその組の棋譜へ飛ぶ
+    starts = pair_starts(results) if results["version"] >= 2 else {}
+    headers = ["", *(matrix_label(numbers[n], n) for n in columns)]
     rows = [
-        [player_link(me, "hdl", repo), *(matrix_cell(pairs.get((me, them)), me == them) for them in columns)]
+        [
+            matrix_label(numbers[me], me),
+            *(matrix_cell(pairs.get((me, them)), me == them, starts.get((me, them))) for them in columns),
+        ]
         for me in rows_names
     ]
+    jump = "押すと、その組の 2 局の棋譜を開く。" if starts else ""
     return "\n".join(
         [
             "<h2>対戦表</h2>",
             '<p class="note">行の CPU から見た「勝-敗-分」。1 組につき先手と後手を入れ替えて 2 局打つ。'
-            "同じ参加者の CPU どうしも打つ。</p>",
-            table(headers, rows, numeric_from=1),
+            f"同じ参加者の CPU どうしも打つ。{jump}</p>",
+            matrix_legend(columns, kinds, repo),
+            table(headers, rows, class_name="matrix"),
         ]
     )
 
@@ -235,7 +290,14 @@ def depth_span(depths: list[int | None] | None, ply: int) -> str:
     return f'<span class="d">{depths[ply]} 手</span>'
 
 
-def kifu_cell(game: dict[str, Any]) -> str:
+def kifu_attributes(number: int | None, pair: int | None) -> str:
+    """棋譜の <details> の id と組の印。番号は数なので escape は要らない。"""
+    if number is None:
+        return ""
+    return f' id="{kifu_id(number)}" data-pair="{pair if pair is not None else number}"'
+
+
+def kifu_cell(game: dict[str, Any], number: int | None = None, pair: int | None = None) -> str:
     """棋譜を開いて見る欄。
 
     再生の盤 (replay.js が data-moves から作る)、1 手ずつの並び (黒・白の印つき。押すとその局面に飛ぶ)、
@@ -268,7 +330,8 @@ def kifu_cell(game: dict[str, Any]) -> str:
         )
     list_class = ' class="has-times has-depths"' if has_depths else ' class="has-times"' if times is not None else ""
     return (
-        f'<details class="kifu"><summary>棋譜 ({len(game["moves"])} 手)</summary><div class="kifu-body">'
+        f'<details class="kifu"{kifu_attributes(number, pair)}><summary>棋譜 ({len(game["moves"])} 手)</summary>'
+        '<div class="kifu-body">'
         f'<div class="replay" data-moves="{escape(" ".join(game["moves"]))}"></div>'
         f'<div class="kifu-list">{summary}<ol{list_class}>{items}</ol>'
         f'<p class="kifu-text"><code>{escape(text)}</code></p></div>'
@@ -287,8 +350,12 @@ def replay_href(commit: str, number: int | None = None) -> str:
     return escape(f"{REPLAY_PAGE}?round={commit[:SHORT_SHA]}{game}")
 
 
-def games_section(results: Results, repo: str, title: str = "対局の一覧", replay_commit: str | None = None) -> str:
+def games_section(
+    results: Results, repo: str, title: str = "対局の一覧", replay_commit: str | None = None, anchors: bool = False
+) -> str:
     """replay_commit を渡すと、各局に、その局を盤で再生するページへのリンク (▶) を付ける。
+    anchors なら、各局の棋譜に id (対戦表から飛ぶ先) と、同じ組の 2 局で同じ印 (data-pair) を付ける。
+    id はページの中で 1 つにするため、1 つの回しか出さない成績のページだけで付ける。
 
     棋譜を記録していない回 (version 1) は再生できないので、渡されてもリンクを付けない。
     """
@@ -317,7 +384,16 @@ def games_section(results: Results, repo: str, title: str = "対局の一覧", r
             ]
         )
     has_moves = results["version"] >= 2
-    extras = [kifu_cell(game) for game in results["games"]] if has_moves else None
+    if has_moves and anchors:
+        starts = pair_starts(results)
+        extras = [
+            kifu_cell(game, number, starts[(game["black"], game["white"])])
+            for number, game in enumerate(results["games"], start=1)
+        ]
+    elif has_moves:
+        extras = [kifu_cell(game) for game in results["games"]]
+    else:
+        extras = None
     note = "棋譜は各局の下の「棋譜」を開くと見られる。手数にはパスを含み、続け書きの棋譜はパスを除いたもの。"
     if results["version"] >= 3:
         note += "手の横の数字は、考える時間 (Tang Nano 9K の 27 MHz のクロックで数えたもの。返事を UART で送る時間は入らない)。参考の相手は測らない (—)。"
@@ -397,7 +473,7 @@ def render_index(history: dict[str, Any], repo: str, replay: bool = False) -> st
             f'<p class="meta">最新の総当たり: {round_meta(latest, repo, replay)}</p>',
             "<section>" + standings_section(results, repo) + "</section>",
             "<section>" + matrix_section(results, repo) + "</section>",
-            "<section>" + games_section(results, repo, replay_commit=replay_commit) + "</section>",
+            "<section>" + games_section(results, repo, replay_commit=replay_commit, anchors=True) + "</section>",
         ]
     )
     return page("成績", "index.html", body, repo)

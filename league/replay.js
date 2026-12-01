@@ -257,12 +257,57 @@
     });
   }
 
+  // ---- 対戦表から棋譜へ飛ぶ ----
+  // 対戦表の「勝-敗-分」は #kifu-<局の番号> へのリンク。飛んだ先の局と、同じ組 (data-pair が同じ) のもう 1 局の
+  // 棋譜を開き、その局の行に印を付けて、行が見えるところまで送る。
+
+  const KIFU_HASH = /^#kifu-[0-9]+$/;
+  const PAIR_PATTERN = /^[0-9]+$/;
+  const TARGET_CLASS = "is-target";
+
+  /** 棋譜の <details> がある行 (tr.extra) と、その上の局の行。 */
+  function rowsOf(details) {
+    const extra = details.closest("tr");
+    const game = extra ? extra.previousElementSibling : null;
+    return [game, extra].filter((row) => row !== null);
+  }
+
+  function openFromHash() {
+    if (!KIFU_HASH.test(location.hash)) return;
+    const target = document.getElementById(location.hash.slice(1));
+    if (!target || !target.matches("details.kifu")) return;
+    const pair = target.dataset.pair;
+    const group = pair && PAIR_PATTERN.test(pair)
+      ? Array.from(document.querySelectorAll(`details.kifu[data-pair="${pair}"]`))
+      : [target];
+    document.querySelectorAll(`tr.${TARGET_CLASS}`).forEach((row) => row.classList.remove(TARGET_CLASS));
+    for (const details of group) {
+      details.open = true; // toggle で盤を作る (start の mountOnce)
+      rowsOf(details).forEach((row) => row.classList.add(TARGET_CLASS));
+    }
+    (rowsOf(target)[0] || target).scrollIntoView({ block: "start" });
+  }
+
+  function startJumps() {
+    openFromHash();
+    window.addEventListener("hashchange", openFromHash);
+    // 同じリンクをもう一度押しても hashchange は起きないので、押したときにも開く
+    document.addEventListener("click", (event) => {
+      const link = event.target instanceof Element ? event.target.closest('a[href^="#kifu-"]') : null;
+      if (link) setTimeout(openFromHash, 0);
+    });
+  }
+
   const api = { EMPTY, BLACK, WHITE, initialBoard, parseMoves, replay, count, flipsFor, squareName };
   if (typeof module !== "undefined" && module.exports) {
     module.exports = api;
   } else {
     root.ReversiReplay = api;
-    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
-    else start();
+    const ready = () => {
+      start();
+      startJumps();
+    };
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", ready);
+    else ready();
   }
 })(typeof globalThis !== "undefined" ? globalThis : this);

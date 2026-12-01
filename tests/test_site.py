@@ -265,6 +265,54 @@ class RenderTest(unittest.TestCase):
         self.assertNotIn("live/replay.html", render_index(one, REPO))
         self.assertNotIn("live/replay.html", render_history(one, REPO))
 
+    def test_matrix_cells_link_to_the_kifu_of_the_first_game_of_the_pair(self) -> None:
+        import re
+
+        results = self.with_moves()
+        page = render_index(add_round(empty_history(), make_round(SHA, DATE, results)), REPO)
+        matrix = page[page.index("<h2>対戦表</h2>") : page.index("<h2>対局の一覧</h2>")]
+        targets = re.findall(r'href="#kifu-([0-9]+)"', matrix)
+        self.assertTrue(targets)
+        games = results["games"]
+        for number in map(int, targets):
+            game = games[number - 1]
+            first = next(
+                i for i, g in enumerate(games, start=1) if {g["black"], g["white"]} == {game["black"], game["white"]}
+            )
+            self.assertEqual(number, first)  # 組の最初の局へ飛ぶ
+            self.assertIn(f'id="kifu-{number}"', page)
+
+    def test_both_games_of_a_pair_share_the_pair_mark(self) -> None:
+        import re
+
+        results = self.with_moves()
+        page = render_index(add_round(empty_history(), make_round(SHA, DATE, results)), REPO)
+        marks = dict(re.findall(r'id="kifu-([0-9]+)" data-pair="([0-9]+)"', page))
+        self.assertEqual(len(marks), len(results["games"]))  # どの局の棋譜にも id がある
+        by_pair: dict[str, set] = {}
+        for number, pair in marks.items():
+            game = results["games"][int(number) - 1]
+            by_pair.setdefault(pair, set()).add(frozenset((game["black"], game["white"])))
+        for couples in by_pair.values():
+            self.assertEqual(len(couples), 1)  # 同じ印の局は同じ組
+
+    def test_no_kifu_links_for_rounds_without_moves_or_on_the_history_page(self) -> None:
+        self.assertNotIn('href="#kifu-', render_index(history(), REPO))  # version 1 は棋譜が無い
+        results = self.with_moves()
+        page = render_history(add_round(empty_history(), make_round(SHA, DATE, results)), REPO)
+        self.assertNotIn('id="kifu-', page)  # 履歴のページは回が並ぶので、id を付けない
+
+    def test_matrix_uses_numbers_with_a_legend_of_names(self) -> None:
+        page = render_index(history(), REPO)
+        matrix = page[page.index("<h2>対戦表</h2>") : page.index("<h2>対局の一覧</h2>")]
+        legend = matrix[matrix.index('<ul class="matrix-legend">') : matrix.index("</ul>")]
+        table_html = matrix[matrix.index("<table") :]
+        top = ranking(RESULTS)[0]["name"]
+        self.assertIn(f'<span class="legend-number">#1</span> <a href="https://github.com/{REPO}/tree/main/entries/{top}">', legend)
+        self.assertIn("ref/random", legend)
+        self.assertIn(f'<span title="{top}">#1</span>', table_html)
+        self.assertNotIn(f">{top}<", table_html)  # 表の中には名前を書かない
+
     def test_write_site_makes_all_files(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "site"
