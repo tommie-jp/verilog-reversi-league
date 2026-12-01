@@ -22,7 +22,7 @@ function chosenThink(): Think | null {
 }
 
 function thinkText(think: Think): string {
-  return think === "ci" ? "CPU の設定のまま (CI と同じ)" : `1 手 ${think} 秒`;
+  return think === "ci" ? "CPU の設定のまま" : `1 手 ${think} 秒`;
 }
 
 async function requestRestart(think: Think): Promise<void> {

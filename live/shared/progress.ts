@@ -74,7 +74,7 @@ export interface Message extends Progress {
   readonly pageHash: string;
 }
 
-/** 打ち直すときの 1 手の持ち時間。"ci" は CPU の設定のまま (CI と同じ)。 */
+/** 打ち直すときの 1 手の持ち時間。"ci" は CPU の設定のまま。 */
 export type Think = "ci" | number;
 
 // ページから打ち直しを頼むときの、1 手の持ち時間の上限 (秒)。CPU のパラメータ THINK_CLOCKS は 32 ビットの

@@ -4,9 +4,10 @@
 #   - 打つ相手は CI と同じ決め方: league.toml の [battle] opponents = "own" なら自分の CPU どうしだけ、
 #     書かなければ参考の相手・main にいる全員の CPU・自分の CPU どうし
 #   - CPU 名を渡すと、その CPU だけを打たせる (省くと league.toml で active = true の CPU を全部)
-#   - 考える時間の上限は、既定で 1 手 1 秒に短くする (早く終わる)。短くできるのは、reversi_top に
+#   - 考える時間の上限は、既定で 1 手 1 秒に短くする (早く終わる。CI の対局も 1 手 1 秒)。短くできるのは、reversi_top に
 #     パラメータ THINK_CLOCKS (考える時間の上限のクロック数) を持つ CPU だけ。持たない CPU はそのまま打つ
-#   - -t ci なら CPU の設定のまま打つ。考える時間はクロック数で数えるので、結果は CI と同じになる
+#   - -t ci なら CPU の設定のまま打つ (順位表を think_seconds=cpu で動かしたときと同じ)。
+#     考える時間はクロック数で数えるので、同じ持ち時間なら結果は CI と同じになる
 #   - 持ち時間が 60 秒以上なら、時間切れの線 (CI では 1 手 1 分) を「持ち時間 + 30 秒」に広げる
 #   - 打っている最中は、1 分ごとに進み具合の表と、推定終了時刻を表示する
 #   - 進み具合のページを http://localhost:8765/ に出す (局ごとの盤・持ち時間・優勢ゲージ・推定終了時刻)。
@@ -19,7 +20,7 @@
 #
 # 使い方: scripts/battle.sh [-t 秒|ci] [-p ポート] [-q] [CPU 名...]
 #   -t 秒       1 手に考える時間の上限 (1〜79 秒)。省くと 1
-#   -t ci       CPU の設定のまま (CI と同じ)
+#   -t ci       CPU の設定のまま
 #   -p ポート   進み具合のページのポート。省くと 8765
 #   -q          対局が終わったら、ページからの打ち直しを待たずにやめる
 #
@@ -52,7 +53,7 @@ is_valid_think() {
 }
 
 think_text() {
-    if [[ "$1" == ci ]]; then echo "CPU の設定のまま (CI と同じ)"; else echo "1 手 $1 秒"; fi
+    if [[ "$1" == ci ]]; then echo "CPU の設定のまま"; else echo "1 手 $1 秒"; fi
 }
 
 think="$DEFAULT_THINK_SECONDS"
@@ -185,11 +186,11 @@ else
 fi
 limit_option=()
 if [[ "$think" == ci ]]; then
-    echo "== 対戦に出す CPU をプログラムにする (考える時間は CPU の設定のまま。CI と同じ)"
+    echo "== 対戦に出す CPU をプログラムにする (考える時間は CPU の設定のまま。CI の 1 手 1 秒とは違う手になる)"
     unset THINK_CLOCKS
     think_option=()
 else
-    echo "== 対戦に出す CPU をプログラムにする (考える時間の上限は 1 手 $think 秒。CI の結果とは違う手になる)"
+    echo "== 対戦に出す CPU をプログラムにする (考える時間の上限は 1 手 $think 秒。CI は 1 手 1 秒)"
     export THINK_CLOCKS=$((think * CLOCK_HZ))
     think_option=(--think-seconds "$think")
     if ((think >= MOVE_LIMIT_SECONDS)); then

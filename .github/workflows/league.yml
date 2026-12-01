@@ -2,6 +2,10 @@
 #
 # αβ の CPU が入ると総当たりは何時間もかかるので、main に push しても自動では動かさない。
 # 順位表を更新したいときに、管理者が動かす: gh workflow run league.yml
+# 1 手に考える時間の上限は、既定で 1 秒に短くする (早く終わる。手元の scripts/battle.sh の既定と同じ)。
+# 短くなるのは、パラメータ THINK_CLOCKS を持つ CPU だけ。持たない CPU はそのまま打つ。
+# 別の秒数で打つ: gh workflow run league.yml -f think_seconds=5
+# CPU の設定のまま打つ: gh workflow run league.yml -f think_seconds=cpu
 #
 # main に入った投稿も、参加者が書いた信用しないコードとして扱う。
 # - play: 投稿を動かす。権限は contents: read だけで、secret も渡さない。
@@ -16,6 +20,10 @@ on:
         description: "前回の履歴を捨てて、今回の 1 回分から始め直す (初回・Pages を作り直したとき・履歴を消したいとき)"
         type: boolean
         default: false
+      think_seconds:
+        description: "1 手に考える時間の上限 (1〜59 秒)。cpu なら CPU の設定のまま"
+        type: string
+        default: "1"
 
 permissions: {}
 
@@ -26,7 +34,8 @@ concurrency:
 jobs:
   play:
     runs-on: ubuntu-26.04
-    # 1 手に最大 10 秒考える CPU (シミュレーションの実時間で 1 局 7 分ほど) が何局も打てる長さにする
+    # CPU の設定のまま (think_seconds=cpu) で、1 手に最大 10 秒考える CPU (シミュレーションの実時間で 1 局 7 分ほど) が
+    # 何局も打てる長さにする
     timeout-minutes: 240
     permissions:
       contents: read
@@ -42,8 +51,20 @@ jobs:
           scripts/versions.sh --check
 
       # PR で通した lint を、main に入ったあとにもう一度かける (lint が強くなったときに古い投稿も見る)
+      # 入力は環境変数で受け取り、数字だけかを確かめてから使う (式を run の中に直に書かない)
       - name: 全員の対戦に出す CPU を lint にかけ、プログラムにする
+        env:
+          THINK_SECONDS: ${{ inputs.think_seconds }}
         run: |
+          if [[ "$THINK_SECONDS" == cpu ]]; then
+            echo "1 手に考える時間の上限: CPU の設定のまま" | tee -a "$GITHUB_STEP_SUMMARY"
+          elif [[ "$THINK_SECONDS" =~ ^[1-9][0-9]?$ ]] && ((THINK_SECONDS <= 59)); then
+            export THINK_CLOCKS=$((THINK_SECONDS * 27000000))
+            echo "1 手に考える時間の上限: $THINK_SECONDS 秒" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "think_seconds には 1〜59 の整数か cpu を渡してください: $THINK_SECONDS" >&2
+            exit 1
+          fi
           mapfile -t all < <(python3 -m league.entries all-active)
           for name in "${all[@]}"; do
             ME="${name%%/*}" scripts/lint.sh "${name#*/}"
