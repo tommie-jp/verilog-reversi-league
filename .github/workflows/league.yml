@@ -138,7 +138,8 @@ jobs:
 
           LIVE_ALLOWED_ORIGIN="https://${OWNER,,}.github.io" \
             nohup node live/server/main.ts "$RUNNER_TEMP/progress.jsonl" "$LIVE_PORT" > "$RUNNER_TEMP/live-server.log" 2>&1 &
-          nohup "$cloudflared" tunnel --no-autoupdate --url "http://127.0.0.1:$LIVE_PORT" \
+          # QUIC (UDP) が通らない網でも張れるよう、HTTP/2 (TCP) でつなぐ
+          nohup "$cloudflared" tunnel --no-autoupdate --protocol http2 --url "http://127.0.0.1:$LIVE_PORT" \
             > "$RUNNER_TEMP/cloudflared.log" 2>&1 &
 
           url=""
@@ -149,9 +150,23 @@ jobs:
             [[ -n "$url" ]] && break
             sleep 1
           done
-          if [[ -z "$url" ]]; then
+          # URL が出ても、まだつながっていないことがある。外から引けて、サーバーの返事が届くまで待つ
+          # (ページをまだ置いていないので、サーバーは 503 を返す。トンネルが死んでいれば 000 や 530)。
+          # つながらない URL は、ライブのページに出さない
+          code=000
+          if [[ -n "$url" ]]; then
+            for _ in $(seq 30); do
+              code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$url/" || true)
+              [[ "$code" == 503 || "$code" == 200 || "$code" == 404 ]] && break
+              sleep 3
+            done
+          fi
+          echo "トンネルごしの返事: HTTP $code"
+          echo "::group::cloudflared とライブのサーバーのログ"
+          tail -n 40 "$RUNNER_TEMP/cloudflared.log" "$RUNNER_TEMP/live-server.log" || true
+          echo "::endgroup::"
+          if [[ "$code" != 503 && "$code" != 200 && "$code" != 404 ]]; then
             echo "::warning::トンネルを張れないので、ライブのページには出ない (対局は続ける)"
-            tail -n 20 "$RUNNER_TEMP/cloudflared.log" "$RUNNER_TEMP/live-server.log" || true
             exit 1
           fi
           mkdir -p live-url
@@ -181,6 +196,13 @@ jobs:
           mkdir -p results
           python3 -m league.run --round-robin --jobs "$(nproc)" --output results/results.json \
             "${think[@]}" "${order[@]}" --report-seconds 60 --progress "$RUNNER_TEMP/progress.jsonl"
+
+      # ライブが見えなかったときに調べられるよう、終わりの様子を残す
+      - name: ライブのサーバーとトンネルの終わりの様子
+        if: always() && steps.tunnel.outcome != 'skipped'
+        run: |
+          pgrep -a -f 'cloudflared|live/server/main.ts' || echo "ライブのサーバーとトンネルは動いていない"
+          tail -n 30 "$RUNNER_TEMP/cloudflared.log" "$RUNNER_TEMP/live-server.log" || true
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
