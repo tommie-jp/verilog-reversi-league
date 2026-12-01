@@ -329,6 +329,22 @@ jobs:
           path: site
           name: github-pages-live-${{ github.run_attempt }}
 
+      # 上げた直後は、成果物がまだ実行の一覧に出ていないことがあり、deploy-pages が「見つからない」で止まる。
+      # 一覧に出るまで待ってから出す (最大 2 分)
+      - name: 成果物が一覧に出るまで待つ
+        if: steps.previous.outputs.ok == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT: github-pages-live-${{ github.run_attempt }}
+        run: |
+          for _ in $(seq 24); do
+            found=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" \
+              --jq "[.artifacts[] | select(.name == \"$ARTIFACT\")] | length" || echo 0)
+            [[ "$found" == 1 ]] && { echo "成果物が一覧に出た: $ARTIFACT"; exit 0; }
+            sleep 5
+          done
+          echo "::warning::成果物が一覧に出ないまま、出すのを試す: $ARTIFACT"
+
       - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
         if: steps.previous.outputs.ok == 'true'
         with:
@@ -343,6 +359,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      actions: read
       pages: write
       id-token: write
     environment:
@@ -409,6 +426,21 @@ jobs:
         with:
           path: site
           name: github-pages-${{ github.run_attempt }}
+
+      # 上げた直後は、成果物がまだ実行の一覧に出ていないことがあり、deploy-pages が「見つからない」で止まる。
+      # 一覧に出るまで待ってから出す (最大 2 分)
+      - name: 成果物が一覧に出るまで待つ
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT: github-pages-${{ github.run_attempt }}
+        run: |
+          for _ in $(seq 24); do
+            found=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" \
+              --jq "[.artifacts[] | select(.name == \"$ARTIFACT\")] | length" || echo 0)
+            [[ "$found" == 1 ]] && { echo "成果物が一覧に出た: $ARTIFACT"; exit 0; }
+            sleep 5
+          done
+          echo "::warning::成果物が一覧に出ないまま、出すのを試す: $ARTIFACT"
 
       - id: deploy
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
