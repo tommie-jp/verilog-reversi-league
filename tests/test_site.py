@@ -1,6 +1,8 @@
 """league.site (成績と履歴のページ) の試験。"""
 
+import contextlib
 import copy
+import io
 import json
 import tempfile
 import unittest
@@ -312,6 +314,52 @@ class RenderTest(unittest.TestCase):
         self.assertIn("ref/random", legend)
         self.assertIn(f'<span title="{top}">#1</span>', table_html)
         self.assertNotIn(f">{top}<", table_html)  # 表の中には名前を書かない
+
+    def rebuild(self, tmp: str, *extra: str) -> tuple[int, Path]:
+        previous = Path(tmp) / "previous.json"
+        previous.write_text(json.dumps(history()), encoding="utf-8")
+        out = Path(tmp) / "site"
+        code = site_main(["rebuild", "--previous", str(previous), "--repo", REPO, "--out", str(out), *extra])
+        return code, out
+
+    def test_rebuild_keeps_the_history_and_points_the_live_page_at_the_tunnel(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            url = "https://some-nice-words.trycloudflare.com"
+            code, out = self.rebuild(tmp, "--live-url", url, "--live-run", "123")
+            self.assertEqual(code, 0)
+            self.assertEqual(json.loads((out / "history.json").read_text(encoding="utf-8")), history())
+            self.assertEqual(json.loads((out / "live" / "current.json").read_text(encoding="utf-8")), {"url": url, "run": 123})
+            self.assertIn('<a href="live/action.html">ライブ</a>', (out / "index.html").read_text(encoding="utf-8"))
+
+    def test_rebuild_without_a_live_url_says_no_game_is_running(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            code, out = self.rebuild(tmp)
+            self.assertEqual(code, 0)
+            self.assertEqual(json.loads((out / "live" / "current.json").read_text(encoding="utf-8")), {"url": None, "run": None})
+
+    def test_rebuild_refuses_a_url_that_is_not_a_quick_tunnel(self) -> None:
+        bad = [
+            "https://evil.example",
+            "http://some-words.trycloudflare.com",
+            "https://some-words.trycloudflare.com/x",
+            "https://some-words.trycloudflare.com.evil.example",
+            "https://a.b.trycloudflare.com",
+        ]
+        for url in bad:
+            with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stderr(io.StringIO()):
+                code, out = self.rebuild(tmp, "--live-url", url, "--live-run", "1")
+                self.assertEqual(code, 1, url)
+                self.assertFalse((out / "live" / "current.json").exists(), url)
+
+    def test_preview_has_no_live_link_and_no_current_json(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "results.json"
+            path.write_text(json.dumps(RESULTS), encoding="utf-8")
+            out = Path(tmp) / "site"
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(site_main(["preview", "--results", str(path), "--out", str(out)]), 0)
+            self.assertNotIn("live/action.html", (out / "index.html").read_text(encoding="utf-8"))
+            self.assertFalse((out / "live").exists())
 
     def test_write_site_makes_all_files(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

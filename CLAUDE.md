@@ -15,6 +15,7 @@ Verilog で書いたリバーシの CPU どうしを、GitHub Actions の中の�
 - `live/` — 手元の対戦 (`scripts/battle.sh`) の進み具合のページ。Vite で作るページ (`index.html`・`src/`) と、
   Node のサーバー (`server/`、TypeScript のまま実行)。両方が使う型・版・進み具合の組み立ては `shared/`。
   もう 1 つのページ `replay.html` は、順位表の局を盤で再生する (`league.yml` が作って Pages の `live/` に置く)。
+  `action.html` は、CI で打っている順位表のライブ (対局のジョブのサーバーへ、トンネルごしに WebSocket でつなぐ)。
   `npm run dev` (ページだけ)・`npm run build` (版を上げてから作る)・`npm run build:page` (版を上げずに作る)・`npm test`・`npm run typecheck`。
   版は `shared/appVersion.ts` (0.0.1 から)。ページを直して出すときは `npm run build` で最後の数字を 1 つ上げる
 - `docker/` — CI と同じ版の道具 (Ubuntu 26.04 の apt) を入れる Dockerfile。`scripts/in-ci-env.sh` が使う

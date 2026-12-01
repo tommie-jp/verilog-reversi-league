@@ -19,6 +19,11 @@ build では、結果が main の entries/ どおりの総当たりかを league
     python3 -m league.site preview --results <結果の JSON> --out <出力先> \\
         [--commit <SHA>] [--date <YYYY-MM-DDTHH:MM:SSZ>] [--repo <owner/name>]
 --previous のファイルが無ければ、履歴は今回の 1 回分から始める。
+rebuild は、前回の履歴のまま (回を足さずに) ページを作り直す。順位表を打ち始めるときに、ライブのページ
+(live/action.html) へ、ライブのサーバーの場所を知らせるのに使う:
+    python3 -m league.site rebuild --previous <前回の history.json> --repo <owner/name> --out <出力先> \\
+        --live-url <https://….trycloudflare.com> --live-run <Actions の実行の番号>
+build と rebuild は live/current.json も書く。--live-url を付けなければ「いまは対局していない」になる。
 preview は、手元で打たせた結果 (scripts/battle.sh) を、Pages と同じ形のページにする。
 総当たりかどうかは確かめず、履歴も足さない。打っている最中の、途中までの結果でも作れる。
 """
@@ -51,6 +56,12 @@ REPO_PATTERN = re.compile(r"[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}", re.ASCII)
 SHORT_SHA = 7
 # 対局を盤で再生するページ (live/replay.html)。league.yml が、Vite で作って Pages の live/ に置く
 REPLAY_PAGE = "live/replay.html"
+# CI で打っている順位表のライブのページと、それが読む、ライブのサーバーの場所
+LIVE_PAGE = "live/action.html"
+LIVE_CURRENT = "live/current.json"
+# ライブのサーバーは cloudflared のクイックトンネルで出す。その URL だけを受け付ける
+# (live/shared/liveAction.ts の TUNNEL_PATTERN と同じ)
+LIVE_URL_PATTERN = re.compile(r"https://[a-z0-9]+(?:-[a-z0-9]+)*\.trycloudflare\.com", re.ASCII)
 
 Results = dict[str, Any]
 Record = dict[str, int]
@@ -423,8 +434,9 @@ def round_meta(item: dict[str, Any], repo: str, replay: bool = False) -> str:
 # ---- ページ ----
 
 
-def page(title: str, current: str, body: str, repo: str) -> str:
-    nav = [("index.html", "成績"), ("history.html", "履歴")]
+def page(title: str, current: str, body: str, repo: str, live: bool = False) -> str:
+    """live なら、ナビにライブのページへのリンクを足す (Pages に live/action.html を置くとき)。"""
+    nav = [("index.html", "成績"), ("history.html", "履歴"), *([(LIVE_PAGE, "ライブ")] if live else [])]
     links = "".join(
         f'<a href="{href}"{" aria-current=page" if href == current else ""}>{label}</a>' for href, label in nav
     )
@@ -464,7 +476,7 @@ EMPTY_TEXT = '<p class="empty">まだ総当たりの結果がありません。<
 def render_index(history: dict[str, Any], repo: str, replay: bool = False) -> str:
     """replay なら、盤で再生するページへのリンクを付ける (Pages に live/replay.html を置くとき)。"""
     if not history["rounds"]:
-        return page("成績", "index.html", EMPTY_TEXT, repo)
+        return page("成績", "index.html", EMPTY_TEXT, repo, live=replay)
     latest = history["rounds"][0]
     results = latest["results"]
     replay_commit = latest["commit"] if replay else None
@@ -476,13 +488,13 @@ def render_index(history: dict[str, Any], repo: str, replay: bool = False) -> st
             "<section>" + games_section(results, repo, replay_commit=replay_commit, anchors=True) + "</section>",
         ]
     )
-    return page("成績", "index.html", body, repo)
+    return page("成績", "index.html", body, repo, live=replay)
 
 
 def render_history(history: dict[str, Any], repo: str, replay: bool = False) -> str:
     """replay なら、盤で再生するページへのリンクを付ける (Pages に live/replay.html を置くとき)。"""
     if not history["rounds"]:
-        return page("履歴", "history.html", EMPTY_TEXT, repo)
+        return page("履歴", "history.html", EMPTY_TEXT, repo, live=replay)
     parts = [
         "<h2>総当たりの履歴</h2>",
         f'<p class="note">管理者が順位表を更新するたびに、main の全員で総当たりをし直す。新しい順に {len(history["rounds"])} 回分。</p>',
@@ -496,11 +508,31 @@ def render_history(history: dict[str, Any], repo: str, replay: bool = False) -> 
             f"<section>{standings_section(results, repo)}</section>"
             f"<section>{games_section(results, repo, replay_commit=item['commit'] if replay else None)}</section></details>"
         )
-    return page("履歴", "history.html", "\n".join(parts), repo)
+    return page("履歴", "history.html", "\n".join(parts), repo, live=replay)
+
+
+def live_current(url: str | None, run: int | None) -> dict[str, Any]:
+    """live/current.json の中身。対局していなければ、どちらも None。形が違えば ValueError。"""
+    if url is None and run is None:
+        return {"url": None, "run": None}
+    if url is None or run is None:
+        raise ValueError("--live-url と --live-run は両方付ける")
+    if LIVE_URL_PATTERN.fullmatch(url) is None:
+        raise ValueError(f"ライブのサーバーの URL の形が違う: {url}")
+    if run < 1:
+        raise ValueError(f"実行の番号が違う: {run}")
+    return {"url": url, "run": run}
+
+
+def write_live_current(out: Path, url: str | None, run: int | None) -> None:
+    """ライブのページが読む、ライブのサーバーの場所を書く。"""
+    path = out / LIVE_CURRENT
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(live_current(url, run)) + "\n", encoding="utf-8")
 
 
 def write_site(history: dict[str, Any], repo: str, out: Path, replay: bool = False) -> None:
-    """replay なら、盤で再生するページへのリンクを付ける。再生のページ (live/) は、呼ぶ側が out に置く。"""
+    """replay なら、盤で再生するページとライブのページへのリンクを付ける。そのページ (live/) は、呼ぶ側が out に置く。"""
     out.mkdir(parents=True, exist_ok=True)
     (out / "index.html").write_text(render_index(history, repo, replay), encoding="utf-8")
     (out / "history.html").write_text(render_history(history, repo, replay), encoding="utf-8")
@@ -570,28 +602,46 @@ def preview_history(args: argparse.Namespace) -> dict[str, Any]:
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description="成績と履歴のページを作る")
-    parser.add_argument("command", choices=["build", "preview"])
-    parser.add_argument("--results", type=Path, required=True)
+    parser.add_argument("command", choices=["build", "rebuild", "preview"])
+    parser.add_argument("--results", type=Path)
     parser.add_argument("--previous", type=Path)
     parser.add_argument("--commit")
     parser.add_argument("--date")
     parser.add_argument("--repo", default=PREVIEW_REPO)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--summary", type=Path, help="順位表の Markdown を足すファイル ($GITHUB_STEP_SUMMARY)")
+    parser.add_argument("--live-url", help="rebuild: ライブのサーバーの URL (cloudflared のクイックトンネル)")
+    parser.add_argument("--live-run", type=int, help="rebuild: 対局している Actions の実行の番号")
     args = parser.parse_args(argv)
 
     if args.command == "build" and not (args.previous and args.commit and args.date):
         parser.error("build には --previous・--commit・--date が要ります")
+    if args.command == "rebuild" and (args.results or args.summary or args.commit or args.date):
+        parser.error("rebuild は --results・--summary・--commit・--date と一緒に使えません")
+    if args.command != "rebuild" and not args.results:
+        parser.error(f"{args.command} には --results が要ります")
+    if args.command != "rebuild" and (args.live_url or args.live_run is not None):
+        parser.error("--live-url と --live-run は rebuild と一緒に使ってください")
     if not REPO_PATTERN.fullmatch(args.repo):
         print(f"エラー: --repo の形が違う: {args.repo}", file=sys.stderr)
         return 1
     try:
-        history = build_history(args) if args.command == "build" else preview_history(args)
-    except (ResultsError, AuditError, HistoryError) as error:
+        if args.command == "build":
+            history = build_history(args)
+        elif args.command == "rebuild":
+            # --previous のファイルが無ければ、空の履歴で作る (初回の順位表を打っている最中)
+            history = load_history(args.previous) if args.previous else empty_history()
+        else:
+            history = preview_history(args)
+        current = live_current(args.live_url, args.live_run)
+    except (ResultsError, AuditError, HistoryError, ValueError) as error:
         print(f"エラー: {error}", file=sys.stderr)
         return 1
-    # 盤で再生するページは、Pages に出すとき (build) だけ league.yml が置く。手元の preview には無い
-    write_site(history, args.repo, args.out, replay=args.command == "build")
+    # 盤で再生するページとライブのページは、Pages に出すときだけ league.yml が置く。手元の preview には無い
+    for_pages = args.command != "preview"
+    write_site(history, args.repo, args.out, replay=for_pages)
+    if for_pages:
+        write_live_current(args.out, current["url"], current["run"])
     if args.summary:
         with args.summary.open("a", encoding="utf-8") as summary:
             summary.write(render_summary(history["rounds"][0], args.repo))

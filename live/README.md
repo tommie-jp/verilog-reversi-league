@@ -15,18 +15,27 @@
 URL の `?round=<commit の頭 7 文字>` で回を、`&game=<番号>` で 1 局を選ぶ。等速・4 倍・16 倍で流し、止められる。
 成績と履歴のページの「▶ 全局を盤で再生する」と、対局の一覧の「▶」から開く。
 
+3 つ目のページ `action.html` は、GitHub Actions で順位表の総当たりを打っている間、その様子をライブで映す
+(Pages の `live/action.html`。成績のページのナビの「ライブ」)。
+順位表のワークフローの対局のジョブが、ここのサーバーを立てて cloudflared のクイックトンネルで外に出し、
+その場所を Pages の `live/current.json` に書く。ページは `current.json` を読み、トンネルへ WebSocket でつなぐ。
+サーバーは、環境変数 `LIVE_ALLOWED_ORIGIN` に書いたオリジン (Pages) からの WebSocket だけを、手元のほかに受ける。
+トンネルの先は参加者のコードを動かすジョブなので、届いた中身は形を確かめ (`shared/liveAction.ts`)、文字としてだけ描く。
+目安の表示で、正式な結果は成績のページに出る。対局していなければ、そう知らせて再生のページへ案内する。
+
 ## 作り
 
 | 置き場所 | 中身 |
 | --- | --- |
 | `index.html` | 手元の対局のライブのページ。Vite の入口 |
+| `action.html` | CI で打っている順位表のライブのページ。Vite の 3 つ目の入口。`src/actionMain.ts` が動かす |
 | `replay.html` | 順位表の局を再生するページ。Vite のもう 1 つの入口。`src/replayMain.ts` が動かし、`src/replayClock.ts` が再生の時計 (止める・速さ) |
 | `src/` | ブラウザの側 (TypeScript)。`main.ts` が WebSocket でつなぎ、`view.ts` が描き、`sound.ts` が鳴らし、`control.ts` が打ち直しを頼む。`soundPlan.ts` が鳴らす音を決め、`menu.ts` がメニューを閉じる |
 | `src/links.ts` | CPU の名前を GitHub のページへのリンクにする (ID はプロフィール、CPU 名は `entries/` の置き場所、参考の相手はそのプログラム) |
 | `src/assets/` | 声のファイル (`<start か end>-<声>.wav`)。`scripts/make-voice.sh` で作る |
 | `src/style.css` | このページの見た目。順位表のサイトの見た目 (`../league/site.css`) に足す |
 | `server/` | Node のサーバー (TypeScript のまま実行する)。`dist/` を配り、`/ws` (WebSocket) と `/api/restart` (打ち直し) を持つ。`host.ts` が PC の情報を集める |
-| `shared/` | サーバーとブラウザの両方が使う型 (`progress.ts`)・版 (`appVersion.ts`)・進み具合の行から局ごとの様子を作る所 (`progressCore.ts`)・履歴の棋譜から進み具合の行を作り直す所 (`replayEvents.ts`) |
+| `shared/` | サーバーとブラウザの両方が使う型 (`progress.ts`)・版 (`appVersion.ts`)・進み具合の行から局ごとの様子を作る所 (`progressCore.ts`)・履歴の棋譜から進み具合の行を作り直す所 (`replayEvents.ts`)・ライブのページに届く中身を確かめる所 (`liveAction.ts`) |
 | `scripts/version-up.ts` | 版の最後の数字を 1 つ上げる |
 | `scripts/make-voice.sh` | 声のファイルを作り直す (VOICEVOX のエンジンを Docker で立てる) |
 | `test/` | サーバーの試験と、鳴らす音を決める所・再生の決まりの試験 (`node --test`) |

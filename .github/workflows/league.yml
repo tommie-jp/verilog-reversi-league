@@ -11,7 +11,16 @@
 # - play: 投稿を動かす。権限は contents: read だけで、secret も渡さない。
 # - page: 対局を盤で再生するページ (live/replay.html) を Vite で作る。投稿は動かさない。権限は contents: read だけ。
 #         npm の道具はここでだけ動かし、Pages に書けるジョブ (site) には入れない。play より先に動かす。
+# - live: 投稿は動かさない。play が立てたライブのサーバー (下の「ライブ」) の場所を確かめ、Pages に知らせる。
 # - site: 投稿は動かさない。play の成果物を検証してからページにし、page の成果物を live/ に置いて、Pages に出す。
+#
+# ライブ: 打っている最中の様子を、Pages のライブのページ (live/action.html) で見られるようにする。
+# - play が、ライブのサーバー (live/server/main.ts) を立て、cloudflared のクイックトンネルで外に出す。
+#   secret は要らず、権限も contents: read のまま。トンネルの URL (実行ごとに変わる) を成果物にする。
+# - live が、その URL の形を確かめ、Pages の live/current.json に書く (履歴はそのままで、サイトを出し直す)。
+# - ページは current.json を読み、トンネルへ WebSocket でつなぐ。
+# トンネルの先は参加者のコードを動かすジョブなので、偽の進み具合を流されうる。ページは形を確かめて文字としてだけ描き、
+# 正式な結果は、今までどおり site が play の成果物を検証して出す。トンネルが張れなくても、対局と順位表は止めない。
 # 履歴は、前回 Pages に出した history.json を取ってきて、検証してから 1 回分を足す。
 name: league
 
@@ -45,6 +54,8 @@ jobs:
     timeout-minutes: 240
     permissions:
       contents: read
+    env:
+      LIVE_PORT: 8765
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -103,7 +114,62 @@ jobs:
             echo "::warning::前回の履歴を取れないので、組は元の順で打つ: $url"
           fi
 
-      # 1 分ごとに進み具合の表をログに出す (実行中のログで、途中の様子を見られる)
+      # ライブのサーバーは、TypeScript のまま Node で実行する。それができる版 (22.18 以上) に揃える
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      # ライブのサーバーを立て、クイックトンネルで外に出す (上の「ライブ」)。次のステップからも動かし続け、
+      # ジョブが終わるとランナーが片付ける。失敗しても対局は続ける (continue-on-error)。
+      # cloudflared は版とハッシュを決めて取る。サーバーは、Pages のオリジンからの WebSocket だけを受ける
+      - name: ライブのサーバーとトンネルを立てる
+        id: tunnel
+        continue-on-error: true
+        env:
+          OWNER: ${{ github.repository_owner }}
+          CLOUDFLARED_VERSION: "2026.11.2"
+          CLOUDFLARED_SHA256: 56f13335143ec0e22772963290683a84a04114a35ec64cbc794a4d39ff9bb8cf
+        run: |
+          cloudflared="$RUNNER_TEMP/cloudflared"
+          curl -fsSL --proto '=https' --max-time 120 -o "$cloudflared" \
+            "https://github.com/cloudflare/cloudflared/releases/download/$CLOUDFLARED_VERSION/cloudflared-linux-amd64"
+          echo "$CLOUDFLARED_SHA256  $cloudflared" | sha256sum --check --quiet -
+          chmod +x "$cloudflared"
+
+          LIVE_ALLOWED_ORIGIN="https://${OWNER,,}.github.io" \
+            nohup node live/server/main.ts "$RUNNER_TEMP/progress.jsonl" "$LIVE_PORT" > "$RUNNER_TEMP/live-server.log" 2>&1 &
+          nohup "$cloudflared" tunnel --no-autoupdate --url "http://127.0.0.1:$LIVE_PORT" \
+            > "$RUNNER_TEMP/cloudflared.log" 2>&1 &
+
+          url=""
+          for _ in $(seq 60); do
+            # ログには、トンネルを頼む先 (api.trycloudflare.com) も出ることがあるので除く
+            url=$(grep -oE 'https://[a-z0-9]+(-[a-z0-9]+)*\.trycloudflare\.com' "$RUNNER_TEMP/cloudflared.log" \
+              | grep -v '^https://api\.' | head -n 1 || true)
+            [[ -n "$url" ]] && break
+            sleep 1
+          done
+          if [[ -z "$url" ]]; then
+            echo "::warning::トンネルを張れないので、ライブのページには出ない (対局は続ける)"
+            tail -n 20 "$RUNNER_TEMP/cloudflared.log" "$RUNNER_TEMP/live-server.log" || true
+            exit 1
+          fi
+          mkdir -p live-url
+          printf '%s\n' "$url" > live-url/url.txt
+          echo "ライブのサーバー: $url"
+
+      # 成果物の名前に試行の番号を付ける (re-run したときに、前の試行のものと取り違えない)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.tunnel.outcome == 'success'
+        continue-on-error: true
+        with:
+          name: live-url-${{ github.run_attempt }}
+          path: live-url/url.txt
+          retention-days: 1
+          if-no-files-found: error
+
+      # 1 分ごとに進み具合の表をログに出す (実行中のログで、途中の様子を見られる)。
+      # 1 手ごとの進み具合は、ライブのサーバーが見張るファイルに書く
       - name: 総当たり
         env:
           THINK_SECONDS: ${{ inputs.think_seconds }}
@@ -114,7 +180,7 @@ jobs:
           [[ -f previous-history.json ]] && order=(--previous-history previous-history.json)
           mkdir -p results
           python3 -m league.run --round-robin --jobs "$(nproc)" --output results/results.json \
-            "${think[@]}" "${order[@]}" --report-seconds 60
+            "${think[@]}" "${order[@]}" --report-seconds 60 --progress "$RUNNER_TEMP/progress.jsonl"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -151,8 +217,106 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+  # ライブのサーバーの場所を Pages に知らせる (上の「ライブ」)。投稿は動かさない。
+  # play と並んで動き、play が上げるトンネルの URL の成果物を待つ。URL は信用しない入力なので、形を確かめてから使う。
+  # 何かがうまくいかなければ、何も出さずに終わる (Pages は前のまま。対局と順位表は止めない)。
+  live:
+    needs: page
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+    env:
+      OWNER: ${{ github.repository_owner }}
+      REPO_NAME: ${{ github.event.repository.name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # play がトンネルを張るまで待つ (道具を入れて CPU を作ったあとなので、1〜2 分)。10 分待って無ければ諦める
+      - name: ライブのサーバーの場所を待つ
+        id: wait
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT: live-url-${{ github.run_attempt }}
+        run: |
+          id=""
+          for _ in $(seq 60); do
+            id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" \
+              --jq "[.artifacts[] | select(.name == \"$ARTIFACT\")][0].id // empty" || true)
+            [[ "$id" =~ ^[0-9]+$ ]] && break
+            sleep 10
+          done
+          if [[ ! "$id" =~ ^[0-9]+$ ]]; then
+            echo "::warning::ライブのサーバーの場所が届かないので、ライブのページには出さない"
+            exit 0
+          fi
+          # 成果物は、参加者のコードを動かすジョブが上げたもの。中身を細工されても、このジョブが実行するファイル
+          # (league/ など) を書き換えられないよう、展開はしない。zip をリポジトリの外に置き、url.txt の中身だけを読む
+          zip="$RUNNER_TEMP/live-url.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$zip"
+          url=$(unzip -p "$zip" url.txt 2>/dev/null | head -c 200 | head -n 1 || true)
+          if [[ ! "$url" =~ ^https://[a-z0-9]+(-[a-z0-9]+)*\.trycloudflare\.com$ ]]; then
+            echo "::warning::ライブのサーバーの場所の形が違うので、使わない"
+            exit 0
+          fi
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+
+      # 履歴はそのまま出し直すので、前回の履歴が確かに取れたときだけ先へ進む
+      # (取れないまま出すと、成績と履歴のページが空になる)
+      - name: 前回の履歴を取ってくる
+        id: previous
+        if: steps.wait.outputs.url != ''
+        run: |
+          url="https://${OWNER,,}.github.io/${REPO_NAME}/history.json"
+          code=$(curl -sS -L --proto '=https' --max-redirs 3 --max-time 60 --max-filesize 20000000 \
+            -H 'Cache-Control: no-cache' -o previous.json -w '%{http_code}' "$url?run=$GITHUB_RUN_ID-live" || echo 000)
+          if [[ "$code" != 200 ]]; then
+            echo "::warning::前回の履歴を取れない (HTTP $code) ので、ライブのページには出さない"
+            exit 0
+          fi
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.previous.outputs.ok == 'true'
+        with:
+          name: live-page
+          path: live-page
+
+      - name: ライブのサーバーの場所を入れて、ページを作り直す
+        if: steps.previous.outputs.ok == 'true'
+        env:
+          LIVE_URL: ${{ steps.wait.outputs.url }}
+        run: |
+          python3 -m league.site rebuild --previous previous.json --repo "$GITHUB_REPOSITORY" --out site \
+            --live-url "$LIVE_URL" --live-run "$GITHUB_RUN_ID"
+          test -f live-page/replay.html && test -f live-page/action.html
+          cp live-page/replay.html live-page/action.html site/live/
+          cp -r live-page/assets site/live/
+
+      # 成果物の名前は、site のジョブのもの (github-pages-<試行>) と別にする
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        if: steps.previous.outputs.ok == 'true'
+        with:
+          path: site
+          name: github-pages-live-${{ github.run_attempt }}
+
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        if: steps.previous.outputs.ok == 'true'
+        with:
+          artifact_name: github-pages-live-${{ github.run_attempt }}
+
+  # live が失敗しても、順位表は出す。live を needs に入れるのは、Pages に出す順番を決めるため
+  # (live の「対局中」の後に、site の「対局していない」と新しい成績が出る)
   site:
-    needs: [page, play]
+    needs: [page, play, live]
+    if: ${{ !cancelled() && needs.page.result == 'success' && needs.play.result == 'success' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
@@ -210,10 +374,11 @@ jobs:
             --results untrusted/results.json --previous previous.json \
             --commit "$GITHUB_SHA" --date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             --repo "$GITHUB_REPOSITORY" --out site --summary "$GITHUB_STEP_SUMMARY"
-          # 盤で再生するページ。手元のライブのページ (index.html) は Pages では動かないので置かない
-          test -f live-page/replay.html
+          # 盤で再生するページと、ライブのページ。手元のライブのページ (index.html) は Pages では動かないので置かない。
+          # league.site が live/current.json に「対局していない」と書いている (ライブのページが、終わったと知る)
+          test -f live-page/replay.html && test -f live-page/action.html
           mkdir -p site/live
-          cp live-page/replay.html site/live/
+          cp live-page/replay.html live-page/action.html site/live/
           cp -r live-page/assets site/live/
 
       # 成果物の名前に試行の番号を付ける。失敗したデプロイを re-run したとき、

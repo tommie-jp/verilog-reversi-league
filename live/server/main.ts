@@ -7,6 +7,9 @@
 //   - 返すのは、dist/ の中のファイル・/ws (WebSocket)・/api/restart (打ち直し) だけ
 //   - 打ち直しの頼みのファイル (3 つ目の引数) を渡したときだけ、ページからの打ち直しを受け付ける
 //   - Node の標準のモジュールだけで動く。TypeScript のまま Node (22.18 以上) で実行する
+//   - 環境変数 LIVE_ALLOWED_ORIGIN (例: https://example.github.io) を付けると、そのオリジンのページからの
+//     WebSocket も受ける。CI の順位表 (league.yml) が、トンネルごしに Pages のライブのページへ見せるのに使う。
+//     受けるのは WebSocket (読むだけ) で、打ち直しは受けない
 //
 // 使い方: node server/main.ts <進み具合のファイル> [ポート] [打ち直しの頼みのファイル]
 //   先に npm run build:page で dist/ を作っておく (scripts/battle.sh は自分で作る)
@@ -31,7 +34,12 @@ export interface ServerOptions {
   readonly controlPath?: string | null;
   // 配るページの置き場所 (Vite の出力)
   readonly distDir?: string;
+  // このサーバーが出したページのほかに、WebSocket を受けるオリジン (例: https://example.github.io)。null なら受けない
+  readonly allowedOrigin?: string | null;
 }
+
+// LIVE_ALLOWED_ORIGIN に受け付ける形 (https のオリジンだけ)
+const ORIGIN_PATTERN = /^https:\/\/[a-z0-9.-]+$/;
 
 /**
  * サーバーを作る。止めるときは、返した stop を呼ぶ (見張りを止め、つながっている相手を切る)。
@@ -39,6 +47,7 @@ export interface ServerOptions {
  */
 export function createServer(progressPath: string, options: ServerOptions = {}): { server: http.Server; stop: () => void } {
   const controlPath = options.controlPath ?? null;
+  const allowedOrigin = options.allowedOrigin ?? null;
   const site = loadStaticSite(options.distDir ?? DEFAULT_DIST);
   const sockets = new Set<Socket>();
   const host = hostInfo();
@@ -76,7 +85,8 @@ export function createServer(progressPath: string, options: ServerOptions = {}):
 
   server.on("upgrade", (request: http.IncomingMessage, socket: Socket) => {
     const key = request.headers["sec-websocket-key"];
-    if (request.url !== "/ws" || !key || !isLocalPage(request)) {
+    const fromAllowed = allowedOrigin !== null && request.headers.origin === allowedOrigin;
+    if (request.url !== "/ws" || !key || !(isLocalPage(request) || fromAllowed)) {
       socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
       return;
     }
@@ -117,7 +127,12 @@ function main(argv: readonly string[]): number {
     console.error("使い方: node server/main.ts <進み具合のファイル> [ポート] [打ち直しの頼みのファイル]");
     return 64;
   }
-  const { server, stop } = createServer(progressPath, { controlPath: controlPath ?? null });
+  const allowedOrigin = process.env.LIVE_ALLOWED_ORIGIN || null;
+  if (allowedOrigin !== null && !ORIGIN_PATTERN.test(allowedOrigin)) {
+    console.error(`エラー: LIVE_ALLOWED_ORIGIN の形が違う (https のオリジンを渡す): ${allowedOrigin}`);
+    return 64;
+  }
+  const { server, stop } = createServer(progressPath, { controlPath: controlPath ?? null, allowedOrigin });
   server.on("error", (error: Error) => {
     console.error(`エラー: ポート ${port} でサーバーを立てられません: ${error.message}`);
     process.exit(1);

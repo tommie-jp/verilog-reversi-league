@@ -161,6 +161,7 @@ function startServer(
   t: TestContext,
   withControl = false,
   withPage = true,
+  allowedOrigin: string | null = null,
 ): Promise<{ progress: string; control: string; port: number }> {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "live-test-"));
   const progress = path.join(directory, "progress.jsonl");
@@ -174,7 +175,7 @@ function startServer(
     fs.writeFileSync(path.join(distDir, ".secret"), "見せない");
     fs.writeFileSync(path.join(directory, "outside.txt"), "dist の外");
   }
-  const { server, stop } = createServer(progress, { controlPath: withControl ? control : null, distDir });
+  const { server, stop } = createServer(progress, { controlPath: withControl ? control : null, distDir, allowedOrigin });
   t.after(() => {
     stop();
     fs.rmSync(directory, { recursive: true, force: true });
@@ -357,4 +358,41 @@ test("形の違う打ち直しの頼みは断り、ファイルを書かない",
 test("頼みのファイルを渡さないサーバーは、打ち直しを受け付けない", async (t: TestContext) => {
   const { port } = await startServer(t);
   assert.equal(await restart(port, `http://localhost:${port}`, '{"think": 60}'), 404);
+});
+
+/** トンネルごしのつもりで、Host と Origin を付けて WebSocket の握手をし、返事の頭を返す。 */
+function handshakeHead(port: number, origin: string): Promise<string> {
+  return new Promise<string>((resolve) => {
+    const socket = net.connect(port, "127.0.0.1");
+    let text = "";
+    socket.write(
+      `GET /ws HTTP/1.1\r\nHost: some-words.trycloudflare.com\r\nOrigin: ${origin}\r\nUpgrade: websocket\r\n` +
+        `Connection: Upgrade\r\nSec-WebSocket-Key: ${CLIENT_KEY}\r\nSec-WebSocket-Version: 13\r\n\r\n`,
+    );
+    socket.on("data", (data: Buffer) => {
+      text += data.toString("latin1");
+      if (text.includes("\r\n\r\n")) socket.destroy();
+    });
+    socket.on("close", () => resolve(text));
+  });
+}
+
+test("許したオリジンのページからの WebSocket は、Host が違っても受ける (CI のトンネルごし)", async (t: TestContext) => {
+  const { port } = await startServer(t, false, true, "https://example.github.io");
+
+  const head = await handshakeHead(port, "https://example.github.io");
+
+  assert.match(head, /101 Switching Protocols/);
+});
+
+test("許したオリジンを決めても、ほかのオリジンからの WebSocket は断る", async (t: TestContext) => {
+  const { port } = await startServer(t, false, true, "https://example.github.io");
+
+  assert.match(await handshakeHead(port, "https://evil.example"), /403 Forbidden/);
+});
+
+test("許したオリジンを決めなければ、Pages のオリジンからの WebSocket も断る", async (t: TestContext) => {
+  const { port } = await startServer(t);
+
+  assert.match(await handshakeHead(port, "https://example.github.io"), /403 Forbidden/);
 });
