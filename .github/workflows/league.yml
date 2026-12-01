@@ -86,6 +86,23 @@ jobs:
             BUILD_ID="${name%%/*}" scripts/build.sh "${name#*/}"
           done
 
+      # 前回の順位が高い CPU どうしの組から打つ (上位どうしの結果が早く出る)。順位の無い新しい CPU の組は後。
+      # 順位は、前回 Pages に出した history.json から出す。組の順番を決めるのに使うだけなので、
+      # 取れなくても止めず、元の順で打つ (結果の確かめと履歴は、site のジョブが別に取ってきてする)
+      - name: 前回の順位を取ってくる
+        env:
+          OWNER: ${{ github.repository_owner }}
+          REPO_NAME: ${{ github.event.repository.name }}
+        run: |
+          url="https://${OWNER,,}.github.io/${REPO_NAME}/history.json"
+          if curl -fsS -L --proto '=https' --max-redirs 3 --max-time 60 --max-filesize 20000000 \
+            -H 'Cache-Control: no-cache' -o previous-history.json "$url?run=$GITHUB_RUN_ID"; then
+            echo "前回の履歴を取った: $url"
+          else
+            rm -f previous-history.json
+            echo "::warning::前回の履歴を取れないので、組は元の順で打つ: $url"
+          fi
+
       # 1 分ごとに進み具合の表をログに出す (実行中のログで、途中の様子を見られる)
       - name: 総当たり
         env:
@@ -93,9 +110,11 @@ jobs:
         run: |
           think=()
           [[ "$THINK_SECONDS" == cpu ]] || think=(--think-seconds "$THINK_SECONDS")
+          order=()
+          [[ -f previous-history.json ]] && order=(--previous-history previous-history.json)
           mkdir -p results
           python3 -m league.run --round-robin --jobs "$(nproc)" --output results/results.json \
-            "${think[@]}" --report-seconds 60
+            "${think[@]}" "${order[@]}" --report-seconds 60
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

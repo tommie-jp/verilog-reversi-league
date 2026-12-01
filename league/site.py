@@ -38,6 +38,7 @@ from league.audit import AuditError, audit_round_robin
 from league.entries import all_active_cpus
 from league.history import HistoryError, add_round, empty_history, load_history, make_round
 from league.opponents import REFERENCE_OPPONENTS
+from league.ranking import player_rows, ranking
 from league.results import REASON_TEXT, ResultsError, load, standings
 from league.results import _escape as escape_markdown
 from league.run import REFERENCE_PREFIX
@@ -56,31 +57,6 @@ Record = dict[str, int]
 
 
 # ---- 集計 ----
-
-
-def points(total: Record) -> float:
-    """勝ち 1、引き分け 0.5。"""
-    return total["wins"] + total["draws"] / 2
-
-
-def player_rows(results: Results, kind: str) -> list[dict[str, Any]]:
-    rows = []
-    for name, player_kind in results["players"].items():
-        if player_kind != kind:
-            continue
-        total = standings(results, name)
-        rows.append({"name": name, **total, "points": points(total)})
-    return rows
-
-
-def ranking(results: Results) -> list[dict[str, Any]]:
-    """Verilog の CPU の順位。勝ち点、石の差の順。両方が同じなら同じ順位にする。"""
-    rows = sorted(player_rows(results, "hdl"), key=lambda r: (-r["points"], -r["disc_diff"], r["name"]))
-    ranked = []
-    for i, row in enumerate(rows):
-        tied = i > 0 and (row["points"], row["disc_diff"]) == (rows[i - 1]["points"], rows[i - 1]["disc_diff"])
-        ranked.append({**row, "rank": ranked[-1]["rank"] if tied else i + 1})
-    return ranked
 
 
 def head_to_head(results: Results) -> dict[tuple[str, str], Record]:

@@ -13,6 +13,8 @@
 挑戦する CPU どうしも打つ (同じ参加者の CPU どうしも打つ)。
 --only-challengers なら、挑戦する CPU どうしだけで打つ (league.toml の [battle] opponents = "own")。
 --round-robin は、main にいる全員の対戦に出す CPU どうしと、参考の相手とを、1 組 2 局ずつ打たせる (順位表用)。
+--previous-history <前回の history.json> を付けると、前回の順位が高い CPU どうしの組から打つ
+(順位の無い新しい CPU の組は後、参考の相手との組は最後)。読めなければ、警告を出して元の順で打つ。
 --progress <ファイル> を付けると、1 手ごとの進み具合をそのファイルに書き足す (python3 -m league.progress で見る)。
 --output も付けていれば、1 局終わるたびに、そこまでに終わった局の結果を --output に書く。
 --report-seconds N を付けると、N 秒ごとに進み具合の表を標準エラーに出す (CI のログで途中の様子を見る。
@@ -37,9 +39,11 @@ from pathlib import Path
 from league.entries import all_active_cpus
 from league.openings import OpeningError, load_openings
 from league.opponents import REFERENCE_OPPONENTS
+from league.history import HistoryError, load_history
 from league.progress import ProgressWriter
 from league.progress_log import ProgressLog
 from league.referee import CLOCK_HZ, GameResult, MoveReport, UnsupportedOpening, play_game
+from league.ranking import ranking
 from league.results import MAX_DETAIL_CHARS, RESULTS_VERSION
 
 REFERENCE_PREFIX = "ref/"
@@ -131,15 +135,57 @@ def challenge_pairs(
     return pairs
 
 
-def round_robin_pairs(cpus: list[Contestant], references: list[Contestant]) -> list[Pair]:
-    """CPU どうしの各組と、CPU と参考の相手の各組。参考の相手どうしは打たせない。"""
+def round_robin_pairs(
+    cpus: list[Contestant], references: list[Contestant], ranks: dict[str, int] | None = None
+) -> list[Pair]:
+    """CPU どうしの各組と、CPU と参考の相手の各組。参考の相手どうしは打たせない。
+
+    ranks (前回の順位) を渡すと、rank_order() の順に並べる。
+    """
     pairs: list[Pair] = []
     for i, cpu in enumerate(cpus):
         for other in cpus[i + 1 :]:
             pairs += both_colors(cpu, other)
         for reference in references:
             pairs += both_colors(cpu, reference)
-    return pairs
+    return pairs if ranks is None else rank_order(pairs, ranks)
+
+
+def rank_order(pairs: list[Pair], ranks: dict[str, int]) -> list[Pair]:
+    """前回の順位が高い CPU どうしの組から並べる。元の並びは変えず、並べ替えた新しい並びを返す。
+
+    - CPU どうしの組は、2 つの順位のうち低いほう、次に高いほうの順 (1 位と 2 位、1 位と 3 位、2 位と 3 位、…)
+    - 順位の無い CPU (前回いなかった新しい CPU) は、どの順位よりも低いとみなす
+    - 参考の相手との組は、CPU どうしの組の後。その中では CPU の順位の順
+    同じ順なら元の並びのまま (黒と白を入れ替えた 2 局は並んだまま)。
+    同時に打つ局の数は限られるので、先に並べた組が先に始まり、上位どうしの結果が早く出る。
+    """
+    unranked = len(ranks) + 1
+
+    def rank(contestant: Contestant) -> int:
+        return ranks.get(contestant.name, unranked)
+
+    def key(pair: Pair) -> tuple[int, int, int]:
+        black, white = pair
+        hdl = [c for c in pair if c.kind == "hdl"]
+        if len(hdl) < 2:
+            return (1, rank(hdl[0]) if hdl else unranked, 0)
+        low, high = sorted((rank(black), rank(white)), reverse=True)
+        return (0, low, high)
+
+    return sorted(pairs, key=key)
+
+
+def previous_ranks(path: Path) -> dict[str, int]:
+    """前回の history.json の一番新しい回の、CPU の順位。読めなければ警告を出して空にする (元の順で打つ)。"""
+    try:
+        history = load_history(path)
+    except (HistoryError, OSError, ValueError) as error:
+        print(f"警告: 前回の順位を読めないので、元の順で打つ ({error})", file=sys.stderr)
+        return {}
+    if not history["rounds"]:
+        return {}
+    return {row["name"]: row["rank"] for row in ranking(history["rounds"][0]["results"])}
 
 
 def play_pair(
@@ -251,13 +297,21 @@ def run_league(
 
 
 def run_round_robin(
-    build: Path, max_clocks: int, jobs: int = 1, reporting: Reporting = Reporting()
+    build: Path,
+    max_clocks: int,
+    jobs: int = 1,
+    reporting: Reporting = Reporting(),
+    ranks: dict[str, int] | None = None,
 ) -> dict[str, object]:
+    """ranks (前回の順位) を渡すと、前回の順位が高い CPU どうしの組から打つ。"""
     cpus = [hdl_contestant(cpu.full_name, build, max_clocks) for cpu in all_active_cpus()]
     if not cpus:
         raise SystemExit("エラー: 対戦に出す CPU が 1 つもありません")
     references = [reference_contestant(REFERENCE_PREFIX + key) for key in REFERENCE_OPPONENTS]
-    pairs = round_robin_pairs(cpus, references)
+    if ranks:
+        shown = ", ".join(f"{cpu.name} ({ranks[cpu.name]} 位)" if cpu.name in ranks else f"{cpu.name} (順位なし)" for cpu in cpus)
+        print(f"前回の順位の高い組から打つ: {shown}", file=sys.stderr, flush=True)
+    pairs = round_robin_pairs(cpus, references, ranks)
     return play_pairs(
         pairs, cpus, cpus + references, jobs, progress=reporting.progress, on_game_done=reporting.on_game_done
     )
@@ -312,6 +366,11 @@ def main() -> None:
         help="CPU が考える時間の上限 (秒)。進み具合に持ち時間として出すだけで、CPU には渡さない (scripts/build.sh の THINK_CLOCKS で決める)",
     )
     parser.add_argument(
+        "--previous-history",
+        type=Path,
+        help="前回の history.json。--round-robin で、前回の順位が高い CPU どうしの組から打つ",
+    )
+    parser.add_argument(
         "--report-seconds",
         type=float,
         help="この秒数ごとに、進み具合の表を標準エラーに出す (CI のログで途中の様子を見る)",
@@ -356,7 +415,10 @@ def play(parser: argparse.ArgumentParser, args: argparse.Namespace, progress_pat
             parser.error("--round-robin は --challenger・--opponent・--all-opponents・--only-challengers と一緒に使えません")
         if args.openings:
             parser.error("--round-robin は --openings と一緒に使えません (順位表の局は初期局面から打ちます)")
-        results = run_round_robin(args.build, args.max_clocks, args.jobs, reporting)
+        ranks = previous_ranks(args.previous_history) if args.previous_history else None
+        results = run_round_robin(args.build, args.max_clocks, args.jobs, reporting, ranks)
+    elif args.previous_history:
+        parser.error("--previous-history は --round-robin と一緒に使ってください")
     elif args.only_challengers and (args.opponent or args.all_opponents):
         parser.error("--only-challengers は --opponent・--all-opponents と一緒に使えません")
     elif args.only_challengers and len(args.challenger) < 2:
