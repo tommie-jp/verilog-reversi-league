@@ -58,6 +58,8 @@ let choiceTurn = 0;
 // 声が鳴り終わる時刻 (AudioContext の時刻)。次の声は、このあとに続けて鳴らす
 let voiceEndsAt = 0;
 let showVoiceStatus: (text: string) => void = () => {};
+// 音を鳴らせる状態 (AudioContext の state) が変わったときに呼ぶ。「音を出す」のボタンの文字を合わせるのに使う
+let onAudioState: () => void = () => {};
 
 function readSetting(key: string): string | null {
   try {
@@ -89,8 +91,10 @@ function preferPlayback(): void {
 /** 音を鳴らす仕組み (AudioContext) と音量のつまみを、まだ無ければ作る。 */
 function openAudio(): AudioContext {
   if (audio === null) preferPlayback();
+  const isNew = audio === null;
   const context = audio ?? new AudioContext();
   audio = context;
+  if (isNew) context.addEventListener("statechange", () => onAudioState());
   if (master === null) {
     master = context.createGain();
     master.gain.value = volumeGain(volume);
@@ -241,12 +245,16 @@ export function setUpVolume(slider: HTMLInputElement, value: HTMLElement): void 
 
 /** 「音を出す」のボタンを用意する。 */
 export function setUpSound(button: HTMLButtonElement): void {
+  // 「音を消す」と出すのは、実際に鳴らせるときだけ。前に音を出していても、ブラウザは画面に触れるまで
+  // 鳴らさないので、それまでは「音を出す」と出し、押したら (1 回で) 鳴らす
+  const isAudible = (): boolean => soundOn && audio?.state === "running";
   const show = (): void => {
-    button.textContent = soundOn ? "🔊 音を消す" : "🔇 音を出す";
-    button.setAttribute("aria-pressed", String(soundOn));
+    button.textContent = isAudible() ? "🔊 音を消す" : "🔇 音を出す";
+    button.setAttribute("aria-pressed", String(isAudible()));
   };
+  onAudioState = show;
   button.addEventListener("click", async () => {
-    soundOn = !soundOn;
+    soundOn = !isAudible();
     saveSetting(SOUND_KEY, soundOn ? "1" : "0");
     if (soundOn) {
       try {
@@ -264,7 +272,9 @@ export function setUpSound(button: HTMLButtonElement): void {
   // ページのどこかを触ったときに音を出せる状態にする (中断から戻すのも、ここでする)
   soundOn = readSetting(SOUND_KEY) === "1";
   show();
-  const wake = (): void => {
+  const wake = (event: Event): void => {
+    // ボタンを押したときは、ボタンの側で鳴らす (ここで先に鳴らすと、続く click が「消す」に働く)
+    if (event.target instanceof Node && button.contains(event.target)) return;
     if (!soundOn || audio?.state === "running") return;
     try {
       const isNew = audio === null;
