@@ -9,9 +9,11 @@
 // 文字としてだけ描く。正式な結果ではなく、目安の表示。
 import "../../league/site.css";
 import "./style.css";
+import { isRunFinished } from "../shared/actionsStatus.ts";
 import { APP_VERSION } from "../shared/appVersion.ts";
 import { parseCurrent, parseLiveMessage, type LiveTarget } from "../shared/liveAction.ts";
 import type { GameSnapshot, Settings } from "../shared/progress.ts";
+import { fetchActiveRun, fetchJobs, isRateLimited, renderJobs } from "./actionsStatus.ts";
 import { byId } from "./dom.ts";
 import { hostText } from "./hostText.ts";
 import { renderMatrix } from "./liveMatrix.ts";
@@ -32,6 +34,11 @@ const SLOW_RETRY_MS = 60000;
 // 推定終了時刻の「あと N 分」を、手が進まなくても書き直す間隔。残りが 1 分を切った局があれば 1 秒ごと
 const TICK_MS = 30000;
 const SECOND_TICK_MS = 1000;
+// トンネルにつながる前に、GitHub の API で実行とジョブの様子を読む間隔。ログインなしは 1 時間に 60 回までなので、
+// 実行が無ければ 2 分ごと、始まっていれば 30 秒ごと、上限に近ければ 10 分ごと。つながっている間は読まない
+const ACTIONS_IDLE_MS = 120000;
+const ACTIONS_ACTIVE_MS = 30000;
+const ACTIONS_SLOW_MS = 600000;
 
 const grid = byId<HTMLElement>("live-grid-root");
 const summary = byId<HTMLElement>("live-summary");
@@ -39,6 +46,7 @@ const status = byId<HTMLElement>("live-status");
 const hostLine = byId<HTMLElement>("live-host");
 const runLine = byId<HTMLElement>("action-run");
 const matrixRoot = byId<HTMLElement>("live-matrix");
+const jobsRoot = byId<HTMLElement>("action-jobs");
 
 let target: LiveTarget | null = null;
 // current.json を 1 回でも読めたか (読めるまでは「確かめているところ」のまま)
@@ -46,6 +54,10 @@ let isLoaded = false;
 let socket: WebSocket | null = null;
 // 続けてつながらなかった回数
 let failures = 0;
+// WebSocket がつながっているか
+let isConnected = false;
+// current.json にまだ場所が無いうちに、API で見つけた実行の番号
+let startingRun: number | null = null;
 let games: GameSnapshot[] = [];
 let settings: Settings = { thinkSeconds: null, limitSeconds: null };
 
@@ -83,6 +95,15 @@ function showRun(run: number): void {
   runLine.replaceChildren("GitHub Actions で対局中 · ", link(`${REPO_URL}/actions/runs/${run}`, `実行 ${run}`, true));
 }
 
+/** 実行は始まったが、まだライブのサーバーの場所が Pages に無いとき。 */
+function showStarting(run: number): void {
+  runLine.replaceChildren(
+    "GitHub Actions で順位表の実行が始まった · ",
+    link(`${REPO_URL}/actions/runs/${run}`, `実行 ${run}`, true),
+    "。対局のジョブがライブのサーバーとトンネルを立てるまで (数分)、盤は映らない。下はジョブの様子で、30 秒ごとに読み直す。",
+  );
+}
+
 function isAllFinished(): boolean {
   return games.length > 0 && games.every((game) => game.state === "finished");
 }
@@ -92,6 +113,8 @@ function connect(to: LiveTarget): void {
   socket = opened;
   opened.onopen = () => {
     failures = 0;
+    isConnected = true;
+    jobsRoot.replaceChildren();
     status.textContent = "つながっている。手が進むたびに書き換わる";
   };
   opened.onmessage = (event: MessageEvent<unknown>) => {
@@ -108,6 +131,7 @@ function connect(to: LiveTarget): void {
   opened.onclose = () => {
     if (socket !== opened) return;
     socket = null;
+    isConnected = false;
     // 対局が終わるとトンネルも閉じる。終わっていなければ、同じ場所へつなぎ直す
     failures += 1;
     const isStalled = failures > MAX_QUICK_RETRIES;
@@ -126,6 +150,7 @@ function connect(to: LiveTarget): void {
 function disconnect(): void {
   const old = socket;
   socket = null;
+  isConnected = false;
   old?.close();
 }
 
@@ -143,12 +168,60 @@ async function refresh(): Promise<void> {
   disconnect();
   failures = 0;
   target = next;
+  startingRun = null;
   if (next === null) {
     showIdle();
     return;
   }
   showRun(next.run);
   connect(next);
+}
+
+/** 実行が始まったか、つながる前のジョブの様子を読んで描く。次に読むまでの間隔を返す。 */
+async function pollActions(): Promise<number> {
+  if (isConnected) {
+    jobsRoot.replaceChildren();
+    return ACTIONS_ACTIVE_MS;
+  }
+  let isLimited = false;
+  let run = target?.run ?? startingRun;
+  if (run === null) {
+    const found = await fetchActiveRun();
+    isLimited = found.isLimited;
+    run = found.value;
+  }
+  if (run === null) {
+    jobsRoot.replaceChildren();
+    return isLimited ? ACTIONS_SLOW_MS : ACTIONS_IDLE_MS;
+  }
+  const jobs = await fetchJobs(run);
+  isLimited ||= jobs.isLimited;
+  const isFinished = isRunFinished(jobs.value);
+  if (target === null) {
+    if (isFinished) {
+      // 場所が Pages に書かれないまま終わった (トンネルが張れなかった) か、終わって順位表が出た
+      if (startingRun !== null) showIdle();
+      startingRun = null;
+      jobsRoot.replaceChildren();
+      return ACTIONS_IDLE_MS;
+    }
+    if (startingRun === null) showStarting(run);
+    startingRun = run;
+  }
+  renderJobs(jobsRoot, jobs.value, Date.now());
+  if (isLimited) return ACTIONS_SLOW_MS;
+  return isFinished ? ACTIONS_IDLE_MS : ACTIONS_ACTIVE_MS;
+}
+
+async function actionsLoop(): Promise<void> {
+  let delay = ACTIONS_ACTIVE_MS;
+  try {
+    delay = await pollActions();
+  } catch (error) {
+    // 読めなくても、ライブの表示は続ける。上限に当たったら、間隔を空ける
+    delay = isRateLimited(error) ? ACTIONS_SLOW_MS : ACTIONS_ACTIVE_MS;
+  }
+  setTimeout(() => void actionsLoop(), delay);
 }
 
 byId<HTMLElement>("live-version").textContent = `ver${APP_VERSION}`;
@@ -171,5 +244,5 @@ setInterval(() => {
   }
 }, SECOND_TICK_MS);
 requestAnimationFrame(tickClocks);
-void refresh();
+void refresh().then(() => actionsLoop());
 setInterval(() => void refresh(), CURRENT_POLL_MS);

@@ -141,3 +141,13 @@
   display: inline-block; padding: 1px 6px; border-radius: 4px;
   background: #ffd84d; color: #222; font-weight: 700; font-variant-numeric: tabular-nums; font-size: 0.85rem;
 }
+
+/* ライブのページの、トンネルにつながる前の Actions のジョブの様子 (src/actionsStatus.ts) */
+.action-jobs:empty { display: none; }
+.action-jobs-list { list-style: none; margin: -12px 0 20px; padding: 0; font-size: 0.9rem; }
+.action-jobs-list li { display: flex; gap: 8px; padding: 2px 0; }
+.job-mark { flex: none; width: 1.4em; text-align: center; }
+.job-name { flex: none; width: 3.5em; font-weight: 700; }
+.job-detail { color: var(--muted); overflow-wrap: anywhere; }
+.job-in_progress .job-mark { color: #d4a500; }
+.job-completed .job-mark { color: var(--win); }

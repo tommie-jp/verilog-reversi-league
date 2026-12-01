@@ -20,8 +20,15 @@ function label(tag: "th" | "td", number: number, name: string): HTMLElement {
   return element(tag, "", span);
 }
 
+// 石の数を 2 桁にそろえる空白 (数字と同じ幅の U+2007)。札の幅が手ごとに変わらず、縦にも並ぶ
+const FIGURE_SPACE = "\u2007";
+
+function count(value: number): string {
+  return String(value).padStart(2, FIGURE_SPACE);
+}
+
 function discs(live: LiveDiscs): HTMLElement {
-  const chip = element("span", "live-discs", `●${live.black}-○${live.white}`);
+  const chip = element("span", "live-discs", `●${count(live.black)}-○${count(live.white)}`);
   chip.title = `対局中: 黒 ${live.black}・白 ${live.white} (行の CPU は${live.isRowBlack ? "黒" : "白"})`;
   return chip;
 }
