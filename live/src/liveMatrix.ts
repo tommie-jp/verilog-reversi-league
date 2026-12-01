@@ -42,13 +42,24 @@ function cell(value: MatrixCell | null, isSame: boolean): HTMLElement {
   return td;
 }
 
-/** 対戦表を root に描き直す。局が無ければ空にする。 */
+// 最後に描いた対戦表の中身 (root ごと)。同じなら描き直さない (再生のページは、手が進まなくても描き直しを呼ぶ)
+const drawn = new WeakMap<HTMLElement, string>();
+// 横にスクロールした位置 (root ごと)。スクロールのたびに覚え、作り直した表に当てる。
+// 表がいったん空になっても (再生のやり直しなど) 忘れない
+const scrolled = new WeakMap<HTMLElement, number>();
+
+/** 対戦表を root に描き直す。局が無ければ空にする。横にスクロールした位置は、描き直しても保つ。 */
 export function renderMatrix(root: HTMLElement, games: readonly Game[]): void {
   if (games.length === 0) {
+    drawn.delete(root);
     root.replaceChildren();
     return;
   }
-  const { players, rows: rowNames, cells } = buildMatrix(games);
+  const matrix = buildMatrix(games);
+  const key = JSON.stringify(matrix);
+  if (drawn.get(root) === key) return;
+  drawn.set(root, key);
+  const { players, rows: rowNames, cells } = matrix;
   const legend = element(
     "ul",
     "matrix-legend",
@@ -59,6 +70,7 @@ export function renderMatrix(root: HTMLElement, games: readonly Game[]): void {
     element("tr", "", label("td", i + 1, name), ...cells[i].map((value, j) => cell(value, i === j))),
   );
   const table = element("table", "matrix", element("thead", "", head), element("tbody", "", ...rows));
+  const scroller = element("div", "scroll", table);
   root.replaceChildren(
     element("h3", "", "対戦表"),
     element(
@@ -67,6 +79,19 @@ export function renderMatrix(root: HTMLElement, games: readonly Game[]): void {
       "行の CPU から見た「勝-敗-分」。黄色は対局中の局の石の数 (●黒-○白) で、手が進むたびに書き換わる。",
     ),
     legend,
-    element("div", "scroll", table),
+    scroller,
+  );
+  scroller.scrollLeft = scrolled.get(root) ?? 0;
+  // 表が狭いと、ブラウザが位置を端に詰める。詰めた値は覚えず、人がスクロールしてから覚える
+  const restoredTo = scroller.scrollLeft;
+  let hasMoved = false;
+  scroller.addEventListener(
+    "scroll",
+    () => {
+      if (!hasMoved && scroller.scrollLeft === restoredTo) return;
+      hasMoved = true;
+      scrolled.set(root, scroller.scrollLeft);
+    },
+    { passive: true },
   );
 }

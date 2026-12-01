@@ -151,3 +151,5 @@
 .job-detail { color: var(--muted); overflow-wrap: anywhere; }
 .job-in_progress .job-mark { color: #d4a500; }
 .job-completed .job-mark { color: var(--win); }
+/* 横にスクロールしても、行の番号の列は左に留める */
+.live-matrix tr > :first-child { position: sticky; left: 0; z-index: 1; background: var(--surface); }

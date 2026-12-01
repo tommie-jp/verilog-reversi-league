@@ -22,6 +22,7 @@ import {
   type ReplayRound,
 } from "../shared/replayEvents.ts";
 import { byId } from "./dom.ts";
+import { renderMatrix } from "./liveMatrix.ts";
 import { setUpMenu } from "./menu.ts";
 import { setUpQr } from "./qr.ts";
 import { discCounts } from "./replay.ts";
@@ -43,6 +44,7 @@ const AGAIN_LABEL = "▶ もう一度";
 
 const grid = byId<HTMLElement>("live-grid-root");
 const summary = byId<HTMLElement>("live-summary");
+const matrixRoot = byId<HTMLElement>("live-matrix");
 const roundLine = byId<HTMLElement>("replay-round");
 const playButton = byId<HTMLButtonElement>("replay-play");
 const speedSelect = byId<HTMLSelectElement>("replay-speed");
@@ -110,6 +112,7 @@ function tick(): void {
   }
   lastDraw = nowMs;
   render(grid, summary, games, replay.settings);
+  renderMatrix(matrixRoot, games);
 }
 
 function restart(): void {
