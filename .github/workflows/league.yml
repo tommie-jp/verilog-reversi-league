@@ -345,8 +345,20 @@ jobs:
           done
           echo "::warning::成果物が一覧に出ないまま、出すのを試す: $ARTIFACT"
 
-      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+      # 一覧に出ても、deploy-pages からはまだ見えないことがある。失敗したら 30 秒おいて 1 回やり直す
+      - id: deploy_first
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
         if: steps.previous.outputs.ok == 'true'
+        continue-on-error: true
+        with:
+          artifact_name: github-pages-live-${{ github.run_attempt }}
+
+      - name: 出し直すまで待つ
+        if: steps.deploy_first.outcome == 'failure'
+        run: sleep 30
+
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        if: steps.deploy_first.outcome == 'failure'
         with:
           artifact_name: github-pages-live-${{ github.run_attempt }}
 
@@ -364,7 +376,7 @@ jobs:
       id-token: write
     environment:
       name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      url: ${{ steps.deploy_first.outputs.page_url || steps.deploy_retry.outputs.page_url }}
     env:
       OWNER: ${{ github.repository_owner }}
       REPO_NAME: ${{ github.event.repository.name }}
@@ -442,7 +454,19 @@ jobs:
           done
           echo "::warning::成果物が一覧に出ないまま、出すのを試す: $ARTIFACT"
 
-      - id: deploy
+      # 一覧に出ても、deploy-pages からはまだ見えないことがある。失敗したら 30 秒おいて 1 回やり直す
+      - id: deploy_first
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        continue-on-error: true
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
+
+      - name: 出し直すまで待つ
+        if: steps.deploy_first.outcome == 'failure'
+        run: sleep 30
+
+      - id: deploy_retry
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        if: steps.deploy_first.outcome == 'failure'
         with:
           artifact_name: github-pages-${{ github.run_attempt }}
