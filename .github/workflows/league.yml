@@ -50,6 +50,15 @@ jobs:
         with:
           persist-credentials: false
 
+      # ランナーの計算機は実行ごとに違い、対局にかかる時間が 2 倍近く変わることがある。
+      # 遅かったときに計算機の違いかどうかを見分けられるよう、CPU の型番とコアの数を残す
+      - name: ランナーの CPU
+        run: |
+          echo "nproc: $(nproc)"
+          LC_ALL=C lscpu
+          model=$(LC_ALL=C lscpu | sed -n 's/^Model name: *//p' | head -n 1)
+          echo "ランナーの CPU: ${model:-不明} × $(nproc)" >> "$GITHUB_STEP_SUMMARY"
+
       - name: 道具を入れる
         run: |
           sudo apt-get update
