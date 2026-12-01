@@ -1,4 +1,4 @@
-// Pages の再生のページの、ブラウザの側。順位表の履歴 (../history.json) の 1 回分を、
+// 盤のページ (replay.html) の再生。順位表の履歴 (../history.json) の 1 回分を、
 // 手元のライブのページ (main.ts) と同じ盤・優勢ゲージ・持ち時間の棒・音で、打ったときの間合いのまま再生する。
 //
 // 棋譜から進み具合の行を作り直し (shared/replayEvents.ts)、時刻が来た行までを、サーバーと同じ組み立て
@@ -6,9 +6,7 @@
 // 持ち時間の棒や推定終了時刻は、ライブのページと同じ式のまま正しく動く。
 //
 // URL の引数: ?round=<commit の頭 7 文字以上> で回を選ぶ (省けば一番新しい回)。?game=<番号> でその局だけを再生する。
-import "../../league/site.css";
-import "./style.css";
-import { APP_VERSION } from "../shared/appVersion.ts";
+// 回は、ページの中の選び (#replay-round-select) でも選べる。どちらで動くかは boardMain.ts が決める。
 import type { GameSnapshot, Settings } from "../shared/progress.ts";
 import { message, type ProgressEvent } from "../shared/progressCore.ts";
 import {
@@ -23,11 +21,9 @@ import {
 } from "../shared/replayEvents.ts";
 import { byId } from "./dom.ts";
 import { renderMatrix } from "./liveMatrix.ts";
-import { setUpMenu } from "./menu.ts";
-import { setUpQr } from "./qr.ts";
 import { discCounts } from "./replay.ts";
 import { cutoff, paused, resumed, started, withSpeed, type ReplayClock } from "./replayClock.ts";
-import { setUpSound, setUpSoundChoices, setUpVolume, soundChanges } from "./sound.ts";
+import { soundChanges } from "./sound.ts";
 import { render, setNow, tickClocks } from "./view.ts";
 
 const HISTORY_URL = "../history.json";
@@ -50,6 +46,7 @@ const playButton = byId<HTMLButtonElement>("replay-play");
 const speedSelect = byId<HTMLSelectElement>("replay-speed");
 const restartButton = byId<HTMLButtonElement>("replay-restart");
 const allLink = byId<HTMLAnchorElement>("replay-all");
+const roundSelect = byId<HTMLSelectElement>("replay-round-select");
 
 interface Replay {
   readonly round: ReplayRound;
@@ -148,11 +145,31 @@ function selectedGames(round: ReplayRound, params: URLSearchParams): readonly Re
   return [round.games[number - 1]];
 }
 
-function showRound(round: ReplayRound, count: number): void {
+function dateText(round: ReplayRound): string {
   const date = new Date(round.date);
-  const label = Number.isNaN(date.getTime())
+  return Number.isNaN(date.getTime())
     ? round.date
     : `${date.toLocaleString("ja-JP", { timeZone: "Asia/Tokyo", dateStyle: "medium", timeStyle: "short" })} JST`;
+}
+
+/** 回の選び。選ぶと、その回を再生する (URL の ?round= を変えて読み直す)。 */
+function fillRoundSelect(rounds: readonly ReplayRound[], current: ReplayRound): void {
+  roundSelect.replaceChildren(
+    ...rounds.map((round, i) => {
+      const option = document.createElement("option");
+      option.value = round.commit.slice(0, 7);
+      option.textContent = `${dateText(round)} · ${round.commit.slice(0, 7)}${i === 0 ? " (最新)" : ""}`;
+      option.selected = round === current;
+      return option;
+    }),
+  );
+  roundSelect.addEventListener("change", () => {
+    location.search = `?round=${encodeURIComponent(roundSelect.value)}`;
+  });
+}
+
+function showRound(round: ReplayRound, count: number): void {
+  const label = dateText(round);
   const commit = document.createElement("a");
   commit.href = `${REPO_URL}/commit/${round.commit}`;
   commit.target = "_blank";
@@ -161,11 +178,11 @@ function showRound(round: ReplayRound, count: number): void {
   roundLine.replaceChildren(`${label} の総当たり · commit `, commit, ` · ${count} 局`);
 }
 
-async function load(): Promise<void> {
-  const params = new URLSearchParams(location.search);
+async function load(params: URLSearchParams): Promise<void> {
   const response = await fetch(HISTORY_URL, { cache: "no-cache" });
   if (!response.ok) throw new Error(`履歴を読めない (HTTP ${response.status})`);
-  const round = pickRound(parseHistory(await response.json()), params.get("round"));
+  const rounds = parseHistory(await response.json());
+  const round = pickRound(rounds, params.get("round"));
   if (round === null) {
     roundLine.textContent = params.has("round")
       ? "この回は再生できない (棋譜を記録していない古い回か、履歴から落ちた回)"
@@ -174,6 +191,7 @@ async function load(): Promise<void> {
   }
   const chosen = selectedGames(round, params);
   showRound(round, chosen.length);
+  fillRoundSelect(rounds, round);
   replay = { round, games: chosen, settings: { thinkSeconds: guessThinkSeconds(chosen), limitSeconds: LIMIT_SECONDS } };
   restart();
 }
@@ -191,21 +209,13 @@ function setUpControls(): void {
   restartButton.addEventListener("click", restart);
 }
 
-byId<HTMLElement>("live-version").textContent = `ver${APP_VERSION}`;
-setUpSound(byId<HTMLButtonElement>("live-sound"));
-setUpSoundChoices(byId<HTMLElement>("live-sound-choices"), byId<HTMLElement>("live-sound-status"));
-setUpVolume(byId<HTMLInputElement>("live-volume"), byId<HTMLElement>("live-volume-value"));
-setUpMenu(byId<HTMLDetailsElement>("live-menu"));
-setUpQr(
-  byId<HTMLButtonElement>("qr-open"),
-  byId<HTMLDialogElement>("qr-dialog"),
-  byId<HTMLImageElement>("qr-image"),
-  byId<HTMLElement>("qr-url"),
-);
-setUpControls();
-setNow(shownNowMs);
-setInterval(tick, TICK_MS);
-requestAnimationFrame(tickClocks);
-load().catch((error: unknown) => {
-  roundLine.textContent = `再生できない: ${error instanceof Error ? error.message : String(error)}`;
-});
+/** 再生を始める。params は URL の引数 (?round=・?game=)。 */
+export function startReplay(params: URLSearchParams): void {
+  setUpControls();
+  setNow(shownNowMs);
+  setInterval(tick, TICK_MS);
+  requestAnimationFrame(tickClocks);
+  load(params).catch((error: unknown) => {
+    roundLine.textContent = `再生できない: ${error instanceof Error ? error.message : String(error)}`;
+  });
+}

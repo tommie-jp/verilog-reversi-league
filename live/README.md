@@ -9,22 +9,25 @@
 
 ふだんは `scripts/battle.sh` が、ページを作ってサーバーを立てる。ここで直接さわるのは、ページを直すときだけ。
 
-もう 1 つのページ `replay.html` は、CI の順位表で打った局を、同じ盤・優勢ゲージ・持ち時間の棒・音で再生する。
+もう 1 つのページ `replay.html` は、Pages の盤のページ (ナビの「盤で見る」)。CI の順位表の局を、同じ盤・優勢ゲージ・持ち時間の棒・音で
+再生するのと、CI が打っている最中の局をライブで映すのとを、1 つのページで受け持つ (入口は `src/boardMain.ts`)。
+開いたときに、`?round=`・`?game=` があれば再生、`?live` があればライブ、どちらも無ければ、CI が打っていればライブ、
+打っていなければ一番新しい回の再生にする。再生している間に CI が打ち始めても切り替えず、「ライブを見る」の知らせを出す。
+`action.html` は、前のライブの URL (`live/action.html`) を `replay.html?live` へ移すだけのページ。
 順位表のワークフロー (`league.yml`) が Vite で作り、Pages の `live/replay.html` に置く (サーバーは要らない)。
 ページの作りを main に push すると、`pages.yml` が順位表を打たずにページだけを出し直す。
 push する前に手元で試すときは、`scripts/pages-preview.sh` (Pages と同じページを作って `http://localhost:8800/` で配る。`-t` で実機向けのトンネル)。
 同じ Pages の `history.json` を読み、棋譜と手ごとの考えた時間から進み具合の行を作り直して、打ったときの間合いで流す。
-URL の `?round=<commit の頭 7 文字>` で回を、`&game=<番号>` で 1 局を選ぶ。等速・4 倍・16 倍で流し、止められる。
-成績と履歴のページの「▶ 全局を盤で再生する」と、対局の一覧の「▶」から開く。
+URL の `?round=<commit の頭 7 文字>` で回を、`&game=<番号>` で 1 局を選ぶ。回はページの中の選びでも選べる。
+等速・4 倍・16 倍で流し、止められる (`src/replayMode.ts`)。成績のページの「▶ 全局を盤で再生する」と、対局の一覧の「▶」から開く。
 
-3 つ目のページ `action.html` は、GitHub Actions で順位表の総当たりを打っている間、その様子をライブで映す
-(Pages の `live/action.html`。成績のページのナビの「ライブ」)。
+ライブ (`src/liveMode.ts`) は、GitHub Actions で順位表の総当たりを打っている間、その様子を映す。
 順位表のワークフローの対局のジョブが、ここのサーバーを立てて cloudflared のクイックトンネルで外に出し、
 その場所を Pages の `live/current.json` に書く。ページは `current.json` を読み、トンネルへ WebSocket でつなぐ。
 サーバーは、環境変数 `LIVE_ALLOWED_ORIGIN` に書いたオリジン (Pages) からの WebSocket だけを、手元のほかに受ける。
 トンネルの先は参加者のコードを動かすジョブなので、届いた中身は形を確かめ (`shared/liveAction.ts`)、文字としてだけ描く。
-目安の表示で、正式な結果は成績のページに出る。対局していなければ、そう知らせて再生のページへ案内する。
-ライブと再生のページの盤の上には、成績のページと同じ並びの対戦表を出す (`shared/liveMatrix.ts` が組み立て、`src/liveMatrix.ts` が描く)。
+目安の表示で、正式な結果は成績のページに出る。対局していなければ、そう知らせて再生へ案内する。
+ライブでも再生でも、盤の上には、成績のページと同じ並びの対戦表を出す (`shared/liveMatrix.ts` が組み立て、`src/liveMatrix.ts` が描く)。
 中身が変わったときだけ描き直し、横にスクロールした位置と、左に留めた行の番号は、描き直しても保つ。
 打ち終わった組は「勝-敗-分」、打っている最中の局は黒と白の石の数を黄色の札で出し、手が進むたびに書き換える。
 実行が始まってからトンネルにつながるまでの数分は、GitHub の REST API (ログインなし) で実行のジョブの様子を読んで出す
@@ -35,8 +38,8 @@ URL の `?round=<commit の頭 7 文字>` で回を、`&game=<番号>` で 1 局
 | 置き場所 | 中身 |
 | --- | --- |
 | `index.html` | 手元の対局のライブのページ。Vite の入口 |
-| `action.html` | CI で打っている順位表のライブのページ。Vite の 3 つ目の入口。`src/actionMain.ts` が動かす |
-| `replay.html` | 順位表の局を再生するページ。Vite のもう 1 つの入口。`src/replayMain.ts` が動かし、`src/replayClock.ts` が再生の時計 (止める・速さ) |
+| `replay.html` | Pages の盤のページ (再生とライブ)。Vite のもう 1 つの入口。`src/boardMain.ts` がどちらで動くかを決め、`src/replayMode.ts` (時計は `src/replayClock.ts`) と `src/liveMode.ts` が動かす |
+| `action.html` | 前のライブの URL を `replay.html?live` へ移すだけのページ。Vite の 3 つ目の入口 |
 | `src/` | ブラウザの側 (TypeScript)。`main.ts` が WebSocket でつなぎ、`view.ts` が描き、`sound.ts` が鳴らし、`control.ts` が打ち直しを頼む。`soundPlan.ts` が鳴らす音を決め、`menu.ts` がメニューを閉じる |
 | `src/links.ts` | CPU の名前を GitHub のページへのリンクにする (ID はプロフィール、CPU 名は `entries/` の置き場所、参考の相手はそのプログラム) |
 | `src/assets/` | 声のファイル (`<start か end>-<声>.wav`)。`scripts/make-voice.sh` で作る |

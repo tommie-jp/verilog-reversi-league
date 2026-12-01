@@ -3,67 +3,11 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>ライブ | Verilog Reversi League</title>
-    <script type="module" src="/src/actionMain.ts"></script>
+    <!-- ライブは盤のページ (replay.html) にまとめた。共有されたリンクと QR コードのために、移すだけのページを残す -->
+    <meta http-equiv="refresh" content="0; url=replay.html?live" />
+    <title>Verilog Reversi League</title>
   </head>
   <body>
-    <main class="wrap">
-      <div class="live-head">
-        <details class="live-menu" id="live-menu">
-          <summary aria-label="メニュー" title="メニュー">☰</summary>
-          <div class="live-menu-panel">
-            <div class="live-volume">
-              <label class="live-menu-title" for="live-volume">音量 <output id="live-volume-value" for="live-volume">100%</output></label>
-              <input type="range" id="live-volume" min="0" max="100" step="5" value="100" />
-            </div>
-            <div id="live-sound-choices">
-              <p class="live-menu-title">声</p>
-              <label>開始の音 <select name="sound-start"></select></label>
-              <label>終了の音 <select name="sound-end"></select></label>
-            </div>
-            <p class="note">局が始まるときと終わるときの音。「音を出す」を押してあるときに鳴る。</p>
-            <p class="note" id="live-sound-status" role="status"></p>
-            <p class="note">
-              声のクレジット:
-              <a href="https://voicevox.hiroshiba.jp/product/zundamon/" target="_blank" rel="noopener noreferrer">VOICEVOX:ずんだもん</a>、<a href="https://voicevox.hiroshiba.jp/product/shikoku_metan/" target="_blank" rel="noopener noreferrer">VOICEVOX:四国めたん</a>、<a href="https://voicevox.hiroshiba.jp/product/amehare_hau/" target="_blank" rel="noopener noreferrer">VOICEVOX:雨晴はう</a>
-            </p>
-          </div>
-        </details>
-        <h1 class="live-title"><a href="../index.html">Verilog Reversi League</a><span class="live-local">（ライブ）</span></h1>
-        <button type="button" class="qr-button" id="qr-open" aria-haspopup="dialog" title="このページの QR コードを出す">QR</button>
-      </div>
-      <nav class="live-nav" aria-label="ページの一覧">
-        <a href="../index.html">成績</a>
-        <a href="../history.html">履歴</a>
-        <a href="replay.html">再生</a>
-        <a href="action.html" aria-current="page">ライブ</a>
-        <a href="https://github.com/tommie-jp/verilog-reversi-league/blob/main/docs/03-%E5%8F%82%E5%8A%A0%E3%81%AE%E6%89%8B%E9%A0%86.md" target="_blank" rel="noopener noreferrer">参加の手順</a>
-        <a href="https://github.com/tommie-jp/reversi-uart-protocol" target="_blank" rel="noopener noreferrer">RUP (プロトコル)</a>
-        <a href="https://github.com/tommie-jp/verilog-reversi-league" target="_blank" rel="noopener noreferrer">GitHub</a>
-      </nav>
-      <p class="live-host" id="live-host"></p>
-      <h2>順位表の対局のライブ <span class="live-version" id="live-version"></span></h2>
-      <p class="meta" id="action-run">いま対局しているかを確かめているところ</p>
-      <div class="action-jobs" id="action-jobs"></div>
-      <p class="note">
-        GitHub Actions で順位表の総当たりを打っている間、その様子を手が進むたびに映す。
-        対局のジョブからトンネルごしに届く目安の表示で、正式な結果は、終わってから審判の記録を確かめて成績のページに出す。
-      </p>
-      <p><button type="button" class="live-sound" id="live-sound" aria-pressed="false">🔇 音を出す</button></p>
-      <p class="meta" id="live-summary"></p>
-      <p class="note" id="live-status" role="status"></p>
-      <section class="live-matrix" id="live-matrix"></section>
-      <div class="live-grid" id="live-grid-root"></div>
-    </main>
-    <dialog class="live-dialog qr-dialog" id="qr-dialog" aria-labelledby="qr-title">
-      <form method="dialog">
-        <h3 id="qr-title">このページの QR コード</h3>
-        <img id="qr-image" alt="このページの URL の QR コード" width="240" height="240" />
-        <p class="note qr-url" id="qr-url"></p>
-        <div class="live-dialog-buttons">
-          <button value="close" autofocus>閉じる</button>
-        </div>
-      </form>
-    </dialog>
+    <p>ライブは<a href="replay.html?live">盤のページ</a>に移った。</p>
   </body>
 </html>

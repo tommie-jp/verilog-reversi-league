@@ -14,8 +14,10 @@ Verilog で書いたリバーシの CPU どうしを、GitHub Actions の中の�
 - `league/` — 審判・規則・参考の相手・投稿の設定 (`league.toml`) の読み込み・禁止の書き方の検査・結果の検証 (Python)
 - `live/` — 手元の対戦 (`scripts/battle.sh`) の進み具合のページ。Vite で作るページ (`index.html`・`src/`) と、
   Node のサーバー (`server/`、TypeScript のまま実行)。両方が使う型・版・進み具合の組み立ては `shared/`。
-  もう 1 つのページ `replay.html` は、順位表の局を盤で再生する (`league.yml` が作って Pages の `live/` に置く)。
-  `action.html` は、CI で打っている順位表のライブ (対局のジョブのサーバーへ、トンネルごしに WebSocket でつなぐ)。
+  もう 1 つのページ `replay.html` は盤のページ (Pages の「盤で見る」。`league.yml`・`pages.yml` が作って `live/` に置く)。
+  開いたときに、CI が打っていればライブ (対局のジョブのサーバーへ、トンネルごしに WebSocket でつなぐ)、
+  打っていなければ順位表の局の再生にする。入口は `src/boardMain.ts`、それぞれ `src/liveMode.ts`・`src/replayMode.ts`。
+  `action.html` は、前のライブの URL を `replay.html?live` へ移すだけのページ
   `npm run dev` (ページだけ)・`npm run build` (版を上げてから作る)・`npm run build:page` (版を上げずに作る)・`npm test`・`npm run typecheck`。
   版は `shared/appVersion.ts` (0.0.1 から)。ページを直して出すときは `npm run build` で最後の数字を 1 つ上げる。
   Pages と同じページを手元で作って配るのは `scripts/pages-preview.sh` (`-t` で cloudflared のトンネルにも出し、実機で試す)

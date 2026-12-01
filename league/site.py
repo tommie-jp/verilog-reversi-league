@@ -1,8 +1,9 @@
 """Pages に出す成績と履歴のページを作る。
 
 履歴 (league.history) から、次のファイルを出力先に書く。
-    index.html     最新の総当たりの順位表・対戦表・対局の一覧
-    history.html   過去の総当たりの一覧
+    index.html     最新の総当たりの順位表・対戦表・対局の一覧と、過去の回の一覧
+    round-<日時>-<commit>.html  過去の回ごとの順位表・対戦表・対局の一覧
+    history.html   成績のページの「過去の回」へ移す (前は全回の一覧だった。共有されたリンクのために残す)
     history.json   次の回で取ってきて使う履歴
     style.css      見た目
     replay.js      棋譜を 1 手ずつ再生する盤
@@ -19,8 +20,8 @@ build では、結果が main の entries/ どおりの総当たりかを league
     python3 -m league.site preview --results <結果の JSON> --out <出力先> \\
         [--commit <SHA>] [--date <YYYY-MM-DDTHH:MM:SSZ>] [--repo <owner/name>]
 --previous のファイルが無ければ、履歴は今回の 1 回分から始める。
-rebuild は、前回の履歴のまま (回を足さずに) ページを作り直す。順位表を打ち始めるときに、ライブのページ
-(live/action.html) へ、ライブのサーバーの場所を知らせるのに使う:
+rebuild は、前回の履歴のまま (回を足さずに) ページを作り直す。順位表を打ち始めるときに、盤のページのライブ
+(live/replay.html) へ、ライブのサーバーの場所を知らせるのに使う (pages.yml は、ページだけを出し直すのに使う):
     python3 -m league.site rebuild --previous <前回の history.json> --repo <owner/name> --out <出力先> \\
         --live-url <https://….trycloudflare.com> --live-run <Actions の実行の番号>
 build と rebuild は live/current.json も書く。--live-url を付けなければ「いまは対局していない」になる。
@@ -56,8 +57,10 @@ REPO_PATTERN = re.compile(r"[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}", re.ASCII)
 SHORT_SHA = 7
 # 対局を盤で再生するページ (live/replay.html)。league.yml が、Vite で作って Pages の live/ に置く
 REPLAY_PAGE = "live/replay.html"
-# CI で打っている順位表のライブのページと、それが読む、ライブのサーバーの場所
-LIVE_PAGE = "live/action.html"
+# 盤のページ (再生とライブ) のナビでの名前
+BOARD_LABEL = "盤で見る"
+# 成績のページの「過去の回」の節の id
+PAST_ID = "past"
 # ヘッダーの「QR」を動かす部品 (live/src/siteHeader.ts を Vite で作ったもの)。league.yml が live/ に置く
 SITE_HEADER_SCRIPT = "live/assets/site-header.js"
 # ヘッダーのナビの、リポジトリの外のページ
@@ -441,10 +444,10 @@ def round_meta(item: dict[str, Any], repo: str, replay: bool = False) -> str:
 
 
 def header_nav(current: str, repo: str, live: bool) -> str:
-    """ヘッダーのナビ。再生とライブのページ (live/) と同じ並び。live なら、再生とライブのページへのリンクも出す。"""
-    inside = [("index.html", "成績"), ("history.html", "履歴")]
+    """ヘッダーのナビ。盤のページ (live/replay.html) と同じ並び。live なら、盤のページへのリンクも出す。"""
+    inside = [("index.html", "成績")]
     if live:
-        inside += [(REPLAY_PAGE, "再生"), (LIVE_PAGE, "ライブ")]
+        inside += [(REPLAY_PAGE, BOARD_LABEL)]
     repo_url = f"https://github.com/{repo}"
     outside = [(f"{repo_url}/{GUIDE_PATH}", "参加の手順"), (RUP_URL, "RUP (プロトコル)"), (repo_url, "GitHub")]
     links = [
@@ -509,42 +512,89 @@ def page(title: str, current: str, body: str, repo: str, live: bool = False) -> 
 EMPTY_TEXT = '<p class="empty">まだ総当たりの結果がありません。</p>'
 
 
-def render_index(history: dict[str, Any], repo: str, replay: bool = False) -> str:
-    """replay なら、盤で再生するページへのリンクを付ける (Pages に live/replay.html を置くとき)。"""
-    if not history["rounds"]:
-        return page("成績", "index.html", EMPTY_TEXT, repo, live=replay)
-    latest = history["rounds"][0]
-    results = latest["results"]
-    replay_commit = latest["commit"] if replay else None
-    body = "\n".join(
+def round_page_name(item: dict[str, Any]) -> str:
+    """過去の回のページのファイル名。同じ commit で 2 回打つこともあるので、日時も入れる。"""
+    stamp = re.sub(r"[^0-9]", "", item["date"])[:14]
+    commit = re.sub(r"[^0-9a-f]", "", item["commit"].lower())[:SHORT_SHA]
+    return f"round-{stamp}-{commit}.html"
+
+
+def round_body(item: dict[str, Any], repo: str, replay: bool, label: str) -> str:
+    """1 回分の順位表・対戦表・対局の一覧。対戦表の「勝-敗-分」から、同じページの棋譜へ飛べる。"""
+    results = item["results"]
+    replay_commit = item["commit"] if replay else None
+    return "\n".join(
         [
-            f'<p class="meta">最新の総当たり: {round_meta(latest, repo, replay)}</p>',
+            f'<p class="meta">{label}: {round_meta(item, repo, replay)}</p>',
             "<section>" + standings_section(results, repo) + "</section>",
             "<section>" + matrix_section(results, repo) + "</section>",
             "<section>" + games_section(results, repo, replay_commit=replay_commit, anchors=True) + "</section>",
         ]
     )
+
+
+def past_section(history: dict[str, Any], repo: str, replay: bool) -> str:
+    """過去の回 (最新の回のほか) の一覧。各回の表は、回ごとのページに分ける (全回を 1 ページに並べると数 MB になる)。"""
+    past = history["rounds"][1:]
+    if not past:
+        return ""
+    rows = []
+    for item in past:
+        top = ranking(item["results"])
+        board = (
+            f'<a href="{replay_href(item["commit"])}" title="この回の全局を盤で見る">▶ 盤</a>'
+            if replay and can_replay(item["results"])
+            else ""
+        )
+        rows.append(
+            [
+                f'<a href="{round_page_name(item)}">{escape(format_date(item["date"]))}</a>',
+                commit_link(item["commit"], repo),
+                escape(top[0]["name"]) if top else "—",
+                str(len(item["results"]["games"])),
+                board,
+            ]
+        )
+    return "\n".join(
+        [
+            f'<h2 id="{PAST_ID}">過去の回</h2>',
+            '<p class="note">管理者が順位表を更新するたびに、main の全員で総当たりをし直す。'
+            f"新しい順に {len(past)} 回分。日時を押すと、その回の順位表・対戦表・対局の一覧を開く。</p>",
+            table(["日時", "commit", "1 位", "局", ""], rows),
+        ]
+    )
+
+
+def render_index(history: dict[str, Any], repo: str, replay: bool = False) -> str:
+    """replay なら、盤で再生するページへのリンクを付ける (Pages に live/replay.html を置くとき)。"""
+    if not history["rounds"]:
+        return page("成績", "index.html", EMPTY_TEXT, repo, live=replay)
+    body = round_body(history["rounds"][0], repo, replay, "最新の総当たり")
+    past = past_section(history, repo, replay)
+    if past:
+        body += "\n<section>" + past + "</section>"
     return page("成績", "index.html", body, repo, live=replay)
 
 
-def render_history(history: dict[str, Any], repo: str, replay: bool = False) -> str:
-    """replay なら、盤で再生するページへのリンクを付ける (Pages に live/replay.html を置くとき)。"""
-    if not history["rounds"]:
-        return page("履歴", "history.html", EMPTY_TEXT, repo, live=replay)
-    parts = [
-        "<h2>総当たりの履歴</h2>",
-        f'<p class="note">管理者が順位表を更新するたびに、main の全員で総当たりをし直す。新しい順に {len(history["rounds"])} 回分。</p>',
-    ]
-    for i, item in enumerate(history["rounds"]):
-        results = item["results"]
-        top = ranking(results)
-        leader = f' · 1 位 {escape(top[0]["name"])}' if top else ""
-        parts.append(
-            f'<details{" open" if i == 0 else ""}><summary>{round_meta(item, repo, replay)}{leader}</summary>'
-            f"<section>{standings_section(results, repo)}</section>"
-            f"<section>{games_section(results, repo, replay_commit=item['commit'] if replay else None)}</section></details>"
-        )
-    return page("履歴", "history.html", "\n".join(parts), repo, live=replay)
+def render_round(item: dict[str, Any], repo: str, replay: bool = False) -> str:
+    """過去の 1 回分のページ。"""
+    back = f'<p class="note"><a href="index.html#{PAST_ID}">← 過去の回の一覧へ</a></p>'
+    body = back + "\n" + round_body(item, repo, replay, "この回の総当たり")
+    return page(f"{format_date(item['date'])} の回", round_page_name(item), body, repo, live=replay)
+
+
+HISTORY_REDIRECT = f"""<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="refresh" content="0; url=index.html#{PAST_ID}">
+<title>{SITE_TITLE}</title>
+</head>
+<body>
+<p>履歴は、<a href="index.html#{PAST_ID}">成績のページの「過去の回」</a>に移った。</p>
+</body>
+</html>
+"""
 
 
 def live_current(url: str | None, run: int | None) -> dict[str, Any]:
@@ -571,7 +621,9 @@ def write_site(history: dict[str, Any], repo: str, out: Path, replay: bool = Fal
     """replay なら、盤で再生するページとライブのページへのリンクを付ける。そのページ (live/) は、呼ぶ側が out に置く。"""
     out.mkdir(parents=True, exist_ok=True)
     (out / "index.html").write_text(render_index(history, repo, replay), encoding="utf-8")
-    (out / "history.html").write_text(render_history(history, repo, replay), encoding="utf-8")
+    for item in history["rounds"][1:]:
+        (out / round_page_name(item)).write_text(render_round(item, repo, replay), encoding="utf-8")
+    (out / "history.html").write_text(HISTORY_REDIRECT, encoding="utf-8")
     (out / "history.json").write_text(json.dumps(history, ensure_ascii=False) + "\n", encoding="utf-8")
     (out / "style.css").write_text(STYLE_PATH.read_text(encoding="utf-8"), encoding="utf-8")
     (out / "replay.js").write_text(REPLAY_PATH.read_text(encoding="utf-8"), encoding="utf-8")

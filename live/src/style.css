@@ -153,3 +153,11 @@
 .job-completed .job-mark { color: var(--win); }
 /* 横にスクロールしても、行の番号の列は左に留める */
 .live-matrix tr > :first-child { position: sticky; left: 0; z-index: 1; background: var(--surface); }
+
+/* 盤のページ (replay.html): 再生のときだけ出すボタンの組。並びは操作の行 (flex) にそのまま入れる */
+.replay-buttons { display: contents; }
+.replay-buttons[hidden] { display: none; }
+/* 再生している間に CI が打ち始めたときの知らせ */
+.board-banner { margin: 0 0 1rem; padding: 0.5rem 0.8rem; border-radius: 6px; background: #ffd84d; color: #222; font-weight: 700; }
+.board-banner[hidden] { display: none; }
+.board-banner a { color: #0b5394; }

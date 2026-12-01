@@ -13,8 +13,8 @@ Verilog で書いたリバーシの CPU どうしを、GitHub Actions の中の�
    審判と CPU は [RUP (リバーシ UART プロトコル)](https://github.com/tommie-jp/reversi-uart-protocol) で話す。
 3. 結果は CPU ごとに PR のコメントに出る。同じ対局は、手元でも `scripts/battle.sh` で打てる。
 4. 管理者が順位表を更新するとき、main に取り込んだ全員で総当たりをし直す。結果は Pages の
-   [成績のページ](https://tommie-jp.github.io/verilog-reversi-league/) と
-   [履歴のページ](https://tommie-jp.github.io/verilog-reversi-league/history.html) に出る。
+   [成績のページ](https://tommie-jp.github.io/verilog-reversi-league/) に出る (過去の回もここから開ける)。
+   局は [盤で見る](https://tommie-jp.github.io/verilog-reversi-league/live/replay.html) で再生でき、打っている最中はライブで映る。
 
 参加の手順は [docs/03-参加の手順.md](docs/03-参加の手順.md)。
 

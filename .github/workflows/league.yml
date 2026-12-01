@@ -14,7 +14,7 @@
 # - live: 投稿は動かさない。play が立てたライブのサーバー (下の「ライブ」) の場所を確かめ、Pages に知らせる。
 # - site: 投稿は動かさない。play の成果物を検証してからページにし、page の成果物を live/ に置いて、Pages に出す。
 #
-# ライブ: 打っている最中の様子を、Pages のライブのページ (live/action.html) で見られるようにする。
+# ライブ: 打っている最中の様子を、Pages の盤のページ (live/replay.html。前の live/action.html はそこへ移すだけ) で見られるようにする。
 # - play が、ライブのサーバー (live/server/main.ts) を立て、cloudflared のクイックトンネルで外に出す。
 #   secret は要らず、権限も contents: read のまま。トンネルの URL (実行ごとに変わる) を成果物にする。
 # - live が、その URL の形を確かめ、Pages の live/current.json に書く (履歴はそのままで、サイトを出し直す)。

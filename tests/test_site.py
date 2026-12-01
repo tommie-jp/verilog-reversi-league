@@ -15,8 +15,9 @@ from league.site import (
     format_time,
     head_to_head,
     ranking,
-    render_history,
     render_index,
+    render_round,
+    round_page_name,
     render_summary,
     write_site,
 )
@@ -101,11 +102,20 @@ class RenderTest(unittest.TestCase):
         self.assertNotIn("<script>alert", page)
         self.assertIn("&lt;script&gt;", page)
 
-    def test_history_lists_every_round(self) -> None:
-        older = make_round("d" * 40, "2026-11-29T00:00:00Z", RESULTS)
-        page = render_history(add_round(history(), older), REPO)
-        self.assertIn("c" * 7, page)
-        self.assertIn("d" * 7, page)
+    def test_index_lists_the_past_rounds_with_links_to_their_pages(self) -> None:
+        newer = make_round("d" * 40, "2026-12-01T09:30:15Z", RESULTS)
+        page = render_index(add_round(history(), newer), REPO)
+        self.assertIn("d" * 7, page)  # 最新の回
+        past = page[page.index('<h2 id="past">過去の回</h2>') :]
+        self.assertIn("c" * 7, past)
+        self.assertIn('<a href="round-20261130120000-ccccccc.html">', past)
+        self.assertNotIn("d" * 7, past)
+
+    def test_index_has_no_past_section_with_only_one_round(self) -> None:
+        self.assertNotIn("過去の回", render_index(history(), REPO))
+
+    def test_round_page_name_has_the_date_and_the_short_commit(self) -> None:
+        self.assertEqual(round_page_name(make_round(SHA, DATE, RESULTS)), "round-20261130120000-ccccccc.html")
 
     def test_empty_history_still_renders(self) -> None:
         self.assertIn("まだ", render_index(empty_history(), REPO))
@@ -134,7 +144,7 @@ class RenderTest(unittest.TestCase):
         results["version"] = 2
         results["games"] = [first_legal_game(g["black"], g["white"]) for g in RESULTS["games"]]
         results["games"][0]["moves"][-1] = "pass"
-        page = render_history(add_round(empty_history(), make_round(SHA, DATE, results)), REPO)
+        page = render_round(make_round(SHA, DATE, results), REPO)
         self.assertIn("棋譜", page)
         self.assertIn('<li class="b" data-ply="1">', page)
         self.assertIn('<li class="w" data-ply="2">', page)
@@ -170,7 +180,7 @@ class RenderTest(unittest.TestCase):
         played = first_legal_game("alice/a", "ref/random", stop_after=4, reason="timeout")
         played["times_us"] = [516, None, 1500, None]
         results["games"] = [played]
-        return render_history(add_round(empty_history(), make_round(SHA, DATE, results)), REPO)
+        return render_round(make_round(SHA, DATE, results), REPO)
 
     def test_each_move_shows_its_time(self) -> None:
         page = self.timed_page()
@@ -193,7 +203,7 @@ class RenderTest(unittest.TestCase):
         played["times_us"] = [516, None, 1500, None]
         played["depths"] = [10, None, 4, None]
         results["games"] = [played]
-        return render_history(add_round(empty_history(), make_round(SHA, DATE, results)), REPO)
+        return render_round(make_round(SHA, DATE, results), REPO)
 
     def test_each_move_shows_its_depth(self) -> None:
         page = self.depth_page()
@@ -217,13 +227,13 @@ class RenderTest(unittest.TestCase):
         results = copy.deepcopy(RESULTS)
         results["version"] = 2
         results["games"] = [first_legal_game(g["black"], g["white"]) for g in RESULTS["games"]]
-        page = render_history(add_round(empty_history(), make_round(SHA, DATE, results)), REPO)
+        page = render_round(make_round(SHA, DATE, results), REPO)
         self.assertNotIn('class="t"', page)
         self.assertNotIn("kifu-times", page)
         self.assertIn("<ol>", page)
 
     def test_version_1_games_have_no_record(self) -> None:
-        self.assertIn("棋譜を記録していない", render_history(history(), REPO))
+        self.assertIn("棋譜を記録していない", render_round(history()["rounds"][0], REPO))
 
     def test_preview_makes_the_pages_without_checking_that_results_are_a_round_robin(self) -> None:
         # 手元の対戦の結果は main の entries/ どおりの総当たりではない。それでもページにする
@@ -233,7 +243,7 @@ class RenderTest(unittest.TestCase):
             out = Path(tmp) / "site"
             code = site_main(["preview", "--results", str(path), "--out", str(out)])
             self.assertEqual(code, 0)
-            text = (out / "history.html").read_text(encoding="utf-8")
+            text = (out / "index.html").read_text(encoding="utf-8")
         self.assertIn("alice/a", text)
         self.assertIn("順位表", text)
 
@@ -256,16 +266,19 @@ class RenderTest(unittest.TestCase):
         # 棋譜を記録していない古い回 (version 1) は再生できないので、リンクを付けない
         newer = add_round(empty_history(), make_round(SHA, DATE, self.with_moves()))
         older = make_round("d" * 40, "2026-11-29T00:00:00Z", RESULTS)
-        page = render_history(add_round(newer, older), REPO, replay=True)
-        self.assertIn(f"live/replay.html?round={SHA[:7]}&amp;game=1", page)
-        self.assertNotIn("live/replay.html?round=ddddddd", page)
+        rounds = add_round(newer, older)
+        pages = render_index(rounds, REPO, replay=True) + "".join(
+            render_round(item, REPO, replay=True) for item in rounds["rounds"]
+        )
+        self.assertIn(f"live/replay.html?round={SHA[:7]}&amp;game=1", pages)
+        self.assertNotIn("live/replay.html?round=ddddddd", pages)
 
     def test_no_replay_links_unless_asked(self) -> None:
         # 手元の preview には再生のページが無いので、リンクを付けない
         results = self.with_moves()
         one = add_round(empty_history(), make_round(SHA, DATE, results))
         self.assertNotIn("live/replay.html", render_index(one, REPO))
-        self.assertNotIn("live/replay.html", render_history(one, REPO))
+        self.assertNotIn("live/replay.html", render_round(one["rounds"][0], REPO))
 
     def test_matrix_cells_link_to_the_kifu_of_the_first_game_of_the_pair(self) -> None:
         import re
@@ -298,11 +311,13 @@ class RenderTest(unittest.TestCase):
         for couples in by_pair.values():
             self.assertEqual(len(couples), 1)  # 同じ印の局は同じ組
 
-    def test_no_kifu_links_for_rounds_without_moves_or_on_the_history_page(self) -> None:
+    def test_no_kifu_links_for_rounds_without_moves(self) -> None:
         self.assertNotIn('href="#kifu-', render_index(history(), REPO))  # version 1 は棋譜が無い
-        results = self.with_moves()
-        page = render_history(add_round(empty_history(), make_round(SHA, DATE, results)), REPO)
-        self.assertNotIn('id="kifu-', page)  # 履歴のページは回が並ぶので、id を付けない
+
+    def test_round_page_links_the_matrix_to_its_own_kifu(self) -> None:
+        page = render_round(make_round(SHA, DATE, self.with_moves()), REPO)
+        self.assertIn('href="#kifu-1"', page)
+        self.assertIn('id="kifu-1"', page)
 
     def test_matrix_uses_numbers_with_a_legend_of_names(self) -> None:
         page = render_index(history(), REPO)
@@ -329,7 +344,7 @@ class RenderTest(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertEqual(json.loads((out / "history.json").read_text(encoding="utf-8")), history())
             self.assertEqual(json.loads((out / "live" / "current.json").read_text(encoding="utf-8")), {"url": url, "run": 123})
-            self.assertIn('<a href="live/action.html">ライブ</a>', (out / "index.html").read_text(encoding="utf-8"))
+            self.assertIn('<a href="live/replay.html">盤で見る</a>', (out / "index.html").read_text(encoding="utf-8"))
 
     def test_rebuild_without_a_live_url_says_no_game_is_running(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -358,25 +373,25 @@ class RenderTest(unittest.TestCase):
             out = Path(tmp) / "site"
             with contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(site_main(["preview", "--results", str(path), "--out", str(out)]), 0)
-            self.assertNotIn("live/action.html", (out / "index.html").read_text(encoding="utf-8"))
+            self.assertNotIn("live/replay.html", (out / "index.html").read_text(encoding="utf-8"))
             self.assertFalse((out / "live").exists())
 
     def test_pages_header_has_the_qr_button_and_the_same_links_as_the_live_pages(self) -> None:
-        for render in (render_index, render_history):
-            page = render(history(), REPO, replay=True)
+        for page in (render_index(history(), REPO, replay=True), render_round(history()["rounds"][0], REPO, replay=True)):
             self.assertIn('id="qr-open"', page)
             self.assertIn('<dialog class="qr-dialog" id="qr-dialog"', page)
             self.assertIn('<script type="module" src="live/assets/site-header.js"></script>', page)
             nav = page[page.index('<nav aria-label="ページの一覧">') : page.index("</nav>")]
-            labels = ["成績", "履歴", "再生", "ライブ", "参加の手順", "RUP (プロトコル)", "GitHub"]
+            labels = ["成績", "盤で見る", "参加の手順", "RUP (プロトコル)", "GitHub"]
             positions = [nav.index(f">{label}</a>") for label in labels]
-            self.assertEqual(positions, sorted(positions))  # 再生とライブのページと同じ並び
+            self.assertEqual(positions, sorted(positions))  # 盤のページと同じ並び
+            self.assertNotIn("履歴", nav)
             self.assertIn(f'<a href="https://github.com/{REPO}" target="_blank" rel="noopener noreferrer">GitHub</a>', nav)
             self.assertIn('href="https://github.com/tommie-jp/reversi-uart-protocol"', nav)
 
     def test_current_page_is_marked_in_the_nav(self) -> None:
         self.assertIn('<a href="index.html" aria-current=page>成績</a>', render_index(history(), REPO, replay=True))
-        self.assertIn('<a href="history.html" aria-current=page>履歴</a>', render_history(history(), REPO, replay=True))
+        self.assertNotIn("aria-current", render_round(history()["rounds"][0], REPO, replay=True))
 
     def test_preview_has_no_qr_and_no_links_to_the_live_pages(self) -> None:
         # 手元の preview には live/ が無いので、QR と再生・ライブのリンクを出さない
@@ -392,6 +407,15 @@ class RenderTest(unittest.TestCase):
             write_site(history(), REPO, out)
             for name in ("index.html", "history.html", "history.json", "style.css", "replay.js", ".nojekyll"):
                 self.assertTrue((out / name).is_file(), name)
+
+    def test_write_site_makes_a_page_for_each_past_round_and_moves_the_history_page(self) -> None:
+        newer = make_round("d" * 40, "2026-12-01T00:00:00Z", RESULTS)
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "site"
+            write_site(add_round(history(), newer), REPO, out)
+            self.assertTrue((out / "round-20261130120000-ccccccc.html").is_file())
+            self.assertFalse((out / "round-20261201000000-ddddddd.html").exists())  # 最新の回は成績のページ
+            self.assertIn('url=index.html#past', (out / "history.html").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

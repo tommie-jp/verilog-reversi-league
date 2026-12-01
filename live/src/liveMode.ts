@@ -1,16 +1,13 @@
-// Pages のライブのページの、ブラウザの側。GitHub Actions で順位表の総当たりを打っている間、その様子を、
-// 手元のライブのページ (main.ts) と同じ盤・優勢ゲージ・持ち時間の棒・音で映す。
+// 盤のページ (replay.html) のライブ。GitHub Actions で順位表の総当たりを打っている間、その様子を、
+// 手元のライブのページ (main.ts) と同じ盤・優勢ゲージ・持ち時間の棒・音で映す。どちらで動くかは boardMain.ts が決める。
 //
 // 仕組み: 順位表のワークフロー (league.yml) の対局のジョブが、ライブのサーバー (server/main.ts) を立てて
 // トンネルで外に出し、その場所を Pages の live/current.json に書く。このページは current.json を読み、
-// そこへ WebSocket でつなぐ。対局していなければ current.json に場所が無いので、そう知らせて再生のページへ案内する。
+// そこへ WebSocket でつなぐ。対局していなければ current.json に場所が無いので、そう知らせて再生へ案内する。
 //
 // トンネルの先は、参加者のコードを動かすジョブの中にある。届いた中身は shared/liveAction.ts で形を確かめ、
 // 文字としてだけ描く。正式な結果ではなく、目安の表示。
-import "../../league/site.css";
-import "./style.css";
 import { isRunFinished } from "../shared/actionsStatus.ts";
-import { APP_VERSION } from "../shared/appVersion.ts";
 import { parseCurrent, parseLiveMessage, type LiveTarget } from "../shared/liveAction.ts";
 import type { GameSnapshot, Settings } from "../shared/progress.ts";
 import { fetchActiveRun, fetchJobs, isRateLimited, renderJobs } from "./actionsStatus.ts";
@@ -18,9 +15,7 @@ import { byId } from "./dom.ts";
 import { hostText } from "./hostText.ts";
 import { renderMatrix } from "./liveMatrix.ts";
 import { REPO_URL } from "./links.ts";
-import { setUpMenu } from "./menu.ts";
-import { setUpQr } from "./qr.ts";
-import { setUpSound, setUpSoundChoices, setUpVolume, soundChanges } from "./sound.ts";
+import { soundChanges } from "./sound.ts";
 import { hasSecondsCountdown, render, tickClocks } from "./view.ts";
 
 const CURRENT_URL = "./current.json";
@@ -79,9 +74,8 @@ function draw(): void {
 
 function showIdle(): void {
   runLine.replaceChildren(
-    "いまは順位表の対局をしていない。終わった回は、",
-    link("replay.html", "再生のページ"),
-    "で同じ盤の動きを見られる。",
+    "いまは順位表の対局をしていない。終わった回は、同じ盤で再生できる: ",
+    link("replay.html", "一番新しい回を再生する"),
   );
   status.textContent = "";
   hostLine.textContent = "";
@@ -224,25 +218,17 @@ async function actionsLoop(): Promise<void> {
   setTimeout(() => void actionsLoop(), delay);
 }
 
-byId<HTMLElement>("live-version").textContent = `ver${APP_VERSION}`;
-setUpSound(byId<HTMLButtonElement>("live-sound"));
-setUpSoundChoices(byId<HTMLElement>("live-sound-choices"), byId<HTMLElement>("live-sound-status"));
-setUpVolume(byId<HTMLInputElement>("live-volume"), byId<HTMLElement>("live-volume-value"));
-setUpMenu(byId<HTMLDetailsElement>("live-menu"));
-setUpQr(
-  byId<HTMLButtonElement>("qr-open"),
-  byId<HTMLDialogElement>("qr-dialog"),
-  byId<HTMLImageElement>("qr-image"),
-  byId<HTMLElement>("qr-url"),
-);
-let lastTick = 0;
-setInterval(() => {
-  const now = Date.now();
-  if (games.length > 0 && (now - lastTick >= TICK_MS || hasSecondsCountdown(games))) {
-    lastTick = now;
-    draw();
-  }
-}, SECOND_TICK_MS);
-requestAnimationFrame(tickClocks);
-void refresh().then(() => actionsLoop());
-setInterval(() => void refresh(), CURRENT_POLL_MS);
+/** ライブを始める。current.json と Actions の様子を読み続け、対局中ならトンネルへつなぐ。 */
+export function startLive(): void {
+  let lastTick = 0;
+  setInterval(() => {
+    const now = Date.now();
+    if (games.length > 0 && (now - lastTick >= TICK_MS || hasSecondsCountdown(games))) {
+      lastTick = now;
+      draw();
+    }
+  }, SECOND_TICK_MS);
+  requestAnimationFrame(tickClocks);
+  void refresh().then(() => actionsLoop());
+  setInterval(() => void refresh(), CURRENT_POLL_MS);
+}

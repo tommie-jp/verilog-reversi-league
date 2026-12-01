@@ -2,8 +2,9 @@
 
 作成日: 2026-12-02
 
-GitHub Actions で順位表の総当たりを打っている最中の様子を、Pages のライブのページ
-([live/action.html](https://tommie-jp.github.io/verilog-reversi-league/live/action.html)) で見られるようにした仕組みのメモ。
+GitHub Actions で順位表の総当たりを打っている最中の様子を、Pages の盤のページのライブ
+([live/replay.html?live](https://tommie-jp.github.io/verilog-reversi-league/live/replay.html?live)) で見られるようにした仕組みのメモ。
+盤のページは、開いたときに CI が打っていればライブ、打っていなければ順位表の局の再生になる (前のライブのページ `live/action.html` は、ここへ移すだけ)。
 図は Mermaid で書く (GitHub の画面でそのまま図になる)。
 
 ## やりたいこと
@@ -56,7 +57,7 @@ flowchart LR
 
     subgraph PAGES["GitHub Pages"]
         CUR[("live/current.json<br>トンネルの場所")]
-        ACT["live/action.html<br>ライブのページ"]
+        ACT["live/replay.html<br>盤のページ (ライブ)"]
     end
 
     BROWSER["見る人のブラウザ"]
@@ -218,7 +219,7 @@ stateDiagram-v2
 | [league/run.py](../league/run.py) | `--progress` で 1 手ごとに進み具合を書き、`--report-seconds` でログに表を出す |
 | [league/site.py](../league/site.py) | `rebuild` (履歴を足さずに作り直す) と `live/current.json` の書き出し |
 | [live/server/main.ts](../live/server/main.ts) | ライブのサーバー。`LIVE_ALLOWED_ORIGIN` のオリジンからの WebSocket も受ける |
-| [live/action.html](../live/action.html)・[live/src/actionMain.ts](../live/src/actionMain.ts) | ライブのページ |
+| [live/replay.html](../live/replay.html)・[live/src/boardMain.ts](../live/src/boardMain.ts)・[live/src/liveMode.ts](../live/src/liveMode.ts) | 盤のページと、そのライブ |
 | [live/shared/liveAction.ts](../live/shared/liveAction.ts) | `current.json` とトンネルから届く中身の形を確かめる |
 | [live/shared/progressCore.ts](../live/shared/progressCore.ts) | 進み具合の行から局ごとの様子を作る (サーバー・再生のページと共有) |
 
