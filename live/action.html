@@ -30,8 +30,17 @@
           </div>
         </details>
         <h1 class="live-title"><a href="../index.html">Verilog Reversi League</a><span class="live-local">（ライブ）</span></h1>
+        <button type="button" class="qr-button" id="qr-open" aria-haspopup="dialog" title="このページの QR コードを出す">QR</button>
       </div>
-      <nav><a href="../index.html">成績</a><a href="../history.html">履歴</a><a href="replay.html">再生</a></nav>
+      <nav class="live-nav" aria-label="ページの一覧">
+        <a href="../index.html">成績</a>
+        <a href="../history.html">履歴</a>
+        <a href="replay.html">再生</a>
+        <a href="action.html" aria-current="page">ライブ</a>
+        <a href="https://github.com/tommie-jp/verilog-reversi-league/blob/main/docs/03-%E5%8F%82%E5%8A%A0%E3%81%AE%E6%89%8B%E9%A0%86.md" target="_blank" rel="noopener noreferrer">参加の手順</a>
+        <a href="https://github.com/tommie-jp/reversi-uart-protocol" target="_blank" rel="noopener noreferrer">RUP (プロトコル)</a>
+        <a href="https://github.com/tommie-jp/verilog-reversi-league" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </nav>
       <p class="live-host" id="live-host"></p>
       <h2>順位表の対局のライブ <span class="live-version" id="live-version"></span></h2>
       <p class="meta" id="action-run">いま対局しているかを確かめているところ</p>
@@ -44,5 +53,15 @@
       <p class="note" id="live-status" role="status"></p>
       <div class="live-grid" id="live-grid-root"></div>
     </main>
+    <dialog class="live-dialog qr-dialog" id="qr-dialog" aria-labelledby="qr-title">
+      <form method="dialog">
+        <h3 id="qr-title">このページの QR コード</h3>
+        <img id="qr-image" alt="このページの URL の QR コード" width="240" height="240" />
+        <p class="note qr-url" id="qr-url"></p>
+        <div class="live-dialog-buttons">
+          <button value="close" autofocus>閉じる</button>
+        </div>
+      </form>
+    </dialog>
   </body>
 </html>

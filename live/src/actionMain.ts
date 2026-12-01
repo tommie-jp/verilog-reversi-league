@@ -16,6 +16,7 @@ import { byId } from "./dom.ts";
 import { hostText } from "./hostText.ts";
 import { REPO_URL } from "./links.ts";
 import { setUpMenu } from "./menu.ts";
+import { setUpQr } from "./qr.ts";
 import { setUpSound, setUpSoundChoices, setUpVolume, soundChanges } from "./sound.ts";
 import { hasSecondsCountdown, render, tickClocks } from "./view.ts";
 
@@ -151,6 +152,12 @@ setUpSound(byId<HTMLButtonElement>("live-sound"));
 setUpSoundChoices(byId<HTMLElement>("live-sound-choices"), byId<HTMLElement>("live-sound-status"));
 setUpVolume(byId<HTMLInputElement>("live-volume"), byId<HTMLElement>("live-volume-value"));
 setUpMenu(byId<HTMLDetailsElement>("live-menu"));
+setUpQr(
+  byId<HTMLButtonElement>("qr-open"),
+  byId<HTMLDialogElement>("qr-dialog"),
+  byId<HTMLImageElement>("qr-image"),
+  byId<HTMLElement>("qr-url"),
+);
 let lastTick = 0;
 setInterval(() => {
   const now = Date.now();
