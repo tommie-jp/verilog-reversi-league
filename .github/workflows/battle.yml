@@ -175,7 +175,9 @@ jobs:
             scope=--all-opponents
           fi
           mkdir -p results
-          python3 -m league.run "${challengers[@]}" "$scope" --jobs "$(nproc)" --output results/results.json
+          # 1 分ごとに進み具合の表をログに出す (実行中のログで、途中の様子を見られる)
+          python3 -m league.run "${challengers[@]}" "$scope" --jobs "$(nproc)" --output results/results.json \
+            --think-seconds 1 --report-seconds 60
           printf '%s\n' "$PR_NUMBER" > results/pr-number.txt
 
       - name: 結果の表

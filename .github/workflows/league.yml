@@ -71,10 +71,16 @@ jobs:
             BUILD_ID="${name%%/*}" scripts/build.sh "${name#*/}"
           done
 
+      # 1 分ごとに進み具合の表をログに出す (実行中のログで、途中の様子を見られる)
       - name: 総当たり
+        env:
+          THINK_SECONDS: ${{ inputs.think_seconds }}
         run: |
+          think=()
+          [[ "$THINK_SECONDS" == cpu ]] || think=(--think-seconds "$THINK_SECONDS")
           mkdir -p results
-          python3 -m league.run --round-robin --jobs "$(nproc)" --output results/results.json
+          python3 -m league.run --round-robin --jobs "$(nproc)" --output results/results.json \
+            "${think[@]}" --report-seconds 60
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

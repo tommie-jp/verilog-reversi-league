@@ -223,18 +223,17 @@ for cpu in "${cpus[@]}"; do
 done
 echo "== 対局 (進み具合のファイル: $progress、終わった局の棋譜のページ: $out/site/index.html)"
 python3 -m league.run "${challengers[@]}" "$scope_option" "${think_option[@]}" "${limit_option[@]}" \
-    --jobs "$(nproc)" --build "$BUILD_DIR" --progress "$progress" --output "$results" &
+    --jobs "$(nproc)" --build "$BUILD_DIR" --progress "$progress" --output "$results" \
+    --report-seconds "$REPORT_SECONDS" &
 run_pid=$!
 
-# 対局が終わるまで、REPORT_SECONDS 秒ごとに進み具合を表示し、ページを作り直す
+# 進み具合の表は league.run が REPORT_SECONDS 秒ごとに出す (CI のログと同じ)。
+# こちらは、対局が終わるまで、同じ間隔で終わった局の棋譜のページを作り直す
 while kill -0 "$run_pid" 2>/dev/null; do
     for ((waited = 0; waited < REPORT_SECONDS; waited++)); do
         kill -0 "$run_pid" 2>/dev/null || break
         sleep 1
     done
-    echo
-    echo "-- $(date '+%H:%M:%S')"
-    python3 -m league.progress "$progress" || true
     make_site
 done
 wait "$run_pid" || die "対局が途中で止まりました"

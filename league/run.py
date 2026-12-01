@@ -15,6 +15,8 @@
 --round-robin は、main にいる全員の対戦に出す CPU どうしと、参考の相手とを、1 組 2 局ずつ打たせる (順位表用)。
 --progress <ファイル> を付けると、1 手ごとの進み具合をそのファイルに書き足す (python3 -m league.progress で見る)。
 --output も付けていれば、1 局終わるたびに、そこまでに終わった局の結果を --output に書く。
+--report-seconds N を付けると、N 秒ごとに進み具合の表を標準エラーに出す (CI のログで途中の様子を見る。
+league/progress_log.py を参照)。--progress が無ければ、進み具合は一時ファイルに書く。
 --openings を付けると、ファイルの開始局面の 1 つずつから、どの組も 2 局ずつ打たせる (手元で強さを比べるとき用。
 league/openings.py を参照)。打つ全員が RUP の BO を受け取れなければならない。--round-robin とは一緒に使えない。
 --jobs を付けると、その数の局を同時に打たせる。考える時間はクロック数で数えるので、同時に打っても結果は変わらない。
@@ -24,7 +26,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
+import tempfile
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
@@ -34,6 +38,7 @@ from league.entries import all_active_cpus
 from league.openings import OpeningError, load_openings
 from league.opponents import REFERENCE_OPPONENTS
 from league.progress import ProgressWriter
+from league.progress_log import ProgressLog
 from league.referee import CLOCK_HZ, GameResult, MoveReport, UnsupportedOpening, play_game
 from league.results import MAX_DETAIL_CHARS, RESULTS_VERSION
 
@@ -306,19 +311,42 @@ def main() -> None:
         type=float,
         help="CPU が考える時間の上限 (秒)。進み具合に持ち時間として出すだけで、CPU には渡さない (scripts/build.sh の THINK_CLOCKS で決める)",
     )
+    parser.add_argument(
+        "--report-seconds",
+        type=float,
+        help="この秒数ごとに、進み具合の表を標準エラーに出す (CI のログで途中の様子を見る)",
+    )
     args = parser.parse_args()
     if args.jobs < 1:
         parser.error("--jobs には 1 以上の数を渡してください")
+    if args.report_seconds is not None and args.report_seconds <= 0:
+        parser.error("--report-seconds には 0 より大きい秒数を渡してください")
 
+    if args.report_seconds is None:
+        play(parser, args, args.progress)
+        return
+    # 表は進み具合のファイルから作るので、--progress が無ければ一時ファイルに書く
+    with tempfile.TemporaryDirectory(prefix="league-progress-") as scratch:
+        progress_path = args.progress or Path(scratch) / "progress.jsonl"
+        log = ProgressLog(progress_path, args.report_seconds, github=os.environ.get("GITHUB_ACTIONS") == "true")
+        log.start()
+        try:
+            play(parser, args, progress_path)
+        finally:
+            log.stop()
+
+
+def play(parser: argparse.ArgumentParser, args: argparse.Namespace, progress_path: Path | None) -> None:
+    """引数どおりに打たせ、結果を書く。progress_path があれば、1 手ごとの進み具合をそこに書き足す。"""
     # --progress を付けたら、--output にも 1 局終わるたびに、そこまでの結果を書く
     reporting = Reporting(
         progress=(
             ProgressWriter(
-                args.progress,
+                progress_path,
                 think_seconds=args.think_seconds,
                 limit_seconds=args.max_clocks / CLOCK_HZ,
             )
-            if args.progress
+            if progress_path
             else None
         ),
         on_game_done=(lambda results: write_results(args.output, results)) if args.progress and args.output else None,
