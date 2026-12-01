@@ -2,6 +2,10 @@
 // ゲーム開始の音と終了の音は、メニューの「声」で、それぞれチャイムか声 (VOICEVOX のキャラクターの「開始します」「終了しました」) を選べる。
 // どの音も、メニューの「音量」のスライダーで決めた大きさで鳴らす (すべての音を 1 つの音量のつまみに通す)。
 // ブラウザは人が操作するまで音を出させないので、「音を出す」のボタンを押してから鳴る (押すと切り替わる)。
+// iPhone の Safari のための手当て (どれも、ほかのブラウザでは何もしない):
+//   - 消音モードの間も鳴らす (Audio Session API の type を "playback" にする)。消音モードのままだと、Web Audio は黙る
+//   - 音を使えるようにするのは、指を離したとき (touchend・click)。指を置いたとき (pointerdown) では許されない
+//   - 画面を消す・ほかのアプリに移ると、音が「中断」になる。ページに戻ったときと、次に触ったときに再開する
 // つないだ直後に届く「いまの様子」では鳴らさず、そのあと変わった所 (局が始まった・手が進んだ・終わった) で鳴らす。
 import type { Color, GameSnapshot } from "../shared/progress.ts";
 import {
@@ -71,8 +75,20 @@ function saveSetting(key: string, value: string): void {
   }
 }
 
+/** iPhone の Safari で、消音モードの間も鳴らす。Audio Session API の無いブラウザでは何もしない。 */
+function preferPlayback(): void {
+  const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
+  if (session === undefined) return;
+  try {
+    session.type = "playback";
+  } catch {
+    // 決められなくても、消音モードでなければ鳴る
+  }
+}
+
 /** 音を鳴らす仕組み (AudioContext) と音量のつまみを、まだ無ければ作る。 */
 function openAudio(): AudioContext {
+  if (audio === null) preferPlayback();
   const context = audio ?? new AudioContext();
   audio = context;
   if (master === null) {
@@ -245,21 +261,26 @@ export function setUpSound(button: HTMLButtonElement): void {
     show();
   });
   // 前に音を出していたら、ボタンを「音を消す」にしておく。ブラウザは操作までは鳴らさないので、
-  // 最初にページのどこかを押したときに音を出せる状態にする
+  // ページのどこかを触ったときに音を出せる状態にする (中断から戻すのも、ここでする)
   soundOn = readSetting(SOUND_KEY) === "1";
   show();
-  document.addEventListener(
-    "pointerdown",
-    () => {
-      if (!soundOn || audio !== null) return;
-      try {
-        void openAudio().resume();
-        void ensureVoice();
-      } catch {
-        soundOn = false;
-        show();
-      }
-    },
-    { once: true },
-  );
+  const wake = (): void => {
+    if (!soundOn || audio?.state === "running") return;
+    try {
+      const isNew = audio === null;
+      void openAudio().resume();
+      if (isNew) void ensureVoice();
+    } catch {
+      soundOn = false;
+      show();
+    }
+  };
+  // iPhone の Safari は、指を離したとき (touchend・click) にだけ音を許す
+  for (const type of ["touchend", "click", "keydown"] as const) document.addEventListener(type, wake, { passive: true });
+  // 画面を消した・ほかのアプリに移ったあとで戻ったら、中断した音を再開する (許されなければ、次に触ったときに再開する)
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && soundOn && audio !== null && audio.state !== "running") {
+      void audio.resume().catch(() => {});
+    }
+  });
 }
