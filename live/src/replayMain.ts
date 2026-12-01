@@ -23,6 +23,7 @@ import {
 } from "../shared/replayEvents.ts";
 import { byId } from "./dom.ts";
 import { setUpMenu } from "./menu.ts";
+import { setUpQr } from "./qr.ts";
 import { discCounts } from "./replay.ts";
 import { cutoff, paused, resumed, started, withSpeed, type ReplayClock } from "./replayClock.ts";
 import { setUpSound, setUpSoundChoices, setUpVolume, soundChanges } from "./sound.ts";
@@ -192,6 +193,12 @@ setUpSound(byId<HTMLButtonElement>("live-sound"));
 setUpSoundChoices(byId<HTMLElement>("live-sound-choices"), byId<HTMLElement>("live-sound-status"));
 setUpVolume(byId<HTMLInputElement>("live-volume"), byId<HTMLElement>("live-volume-value"));
 setUpMenu(byId<HTMLDetailsElement>("live-menu"));
+setUpQr(
+  byId<HTMLButtonElement>("qr-open"),
+  byId<HTMLDialogElement>("qr-dialog"),
+  byId<HTMLImageElement>("qr-image"),
+  byId<HTMLElement>("qr-url"),
+);
 setUpControls();
 setNow(shownNowMs);
 setInterval(tick, TICK_MS);
