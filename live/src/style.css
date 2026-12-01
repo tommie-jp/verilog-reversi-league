@@ -64,8 +64,6 @@
 /* ヘッダーの右端の「QR」。押すと、このページの URL の QR コードを出す */
 .qr-button { margin-left: auto; align-self: center; flex: none; padding: 0.3rem 0.7rem; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--text); font-weight: 700; cursor: pointer; }
 .qr-button:hover { border-color: var(--link); color: var(--link); }
-.qr-dialog img { display: block; width: 240px; height: 240px; margin: 0 auto; image-rendering: pixelated; background: #fff; }
-.qr-url { overflow-wrap: anywhere; text-align: center; }
 /* 明るい地のページの上のナビ (順位表のサイトのナビは暗い地のヘッダー用なので、色を変える) */
 .live-nav { margin: 0.25rem 0 0.75rem; gap: 2px 4px; }
 .live-nav a { padding: 4px 10px; border-radius: 6px; color: var(--link); }

@@ -62,6 +62,24 @@ nav a {
 }
 nav a:hover { color: var(--head-text); }
 nav a[aria-current="page"] { background: var(--bg); color: var(--text); font-weight: 700; }
+/* ヘッダーの右端の「QR」。押すと、このページの URL の QR コードを出す */
+header .head-row { display: flex; align-items: center; gap: 12px; }
+header .qr-button {
+  margin-left: auto; flex: none; padding: 5px 12px; border: 1px solid var(--head-muted); border-radius: 6px;
+  background: transparent; color: var(--head-text); font-weight: 700; cursor: pointer;
+}
+header .qr-button:hover { border-color: var(--head-text); }
+/* QR コードのダイアログ (サイトと、再生・ライブのページで共有) */
+dialog.qr-dialog {
+  max-width: min(28rem, calc(100vw - 32px)); border: 1px solid var(--line); border-radius: 10px;
+  background: var(--surface); color: var(--text);
+}
+dialog.qr-dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
+.qr-dialog h3 { margin-top: 0; }
+.qr-dialog img { display: block; width: 240px; height: 240px; margin: 0 auto; image-rendering: pixelated; background: #fff; }
+.qr-url { overflow-wrap: anywhere; text-align: center; }
+.qr-dialog-buttons { display: flex; justify-content: flex-end; }
+.qr-dialog-buttons button { padding: 0.35rem 0.9rem; border-radius: 6px; cursor: pointer; }
 
 main.wrap { padding-top: 24px; padding-bottom: 8px; }
 section { margin-bottom: 36px; }

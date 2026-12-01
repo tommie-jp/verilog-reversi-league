@@ -58,6 +58,12 @@ SHORT_SHA = 7
 REPLAY_PAGE = "live/replay.html"
 # CI で打っている順位表のライブのページと、それが読む、ライブのサーバーの場所
 LIVE_PAGE = "live/action.html"
+# ヘッダーの「QR」を動かす部品 (live/src/siteHeader.ts を Vite で作ったもの)。league.yml が live/ に置く
+SITE_HEADER_SCRIPT = "live/assets/site-header.js"
+# ヘッダーのナビの、リポジトリの外のページ
+RUP_URL = "https://github.com/tommie-jp/reversi-uart-protocol"
+GUIDE_PATH = "blob/main/docs/03-%E5%8F%82%E5%8A%A0%E3%81%AE%E6%89%8B%E9%A0%86.md"  # docs/03-参加の手順.md
+EXTERNAL = 'target="_blank" rel="noopener noreferrer"'
 LIVE_CURRENT = "live/current.json"
 # ライブのサーバーは cloudflared のクイックトンネルで出す。その URL だけを受け付ける
 # (live/shared/liveAction.ts の TUNNEL_PATTERN と同じ)
@@ -434,13 +440,40 @@ def round_meta(item: dict[str, Any], repo: str, replay: bool = False) -> str:
 # ---- ページ ----
 
 
+def header_nav(current: str, repo: str, live: bool) -> str:
+    """ヘッダーのナビ。再生とライブのページ (live/) と同じ並び。live なら、再生とライブのページへのリンクも出す。"""
+    inside = [("index.html", "成績"), ("history.html", "履歴")]
+    if live:
+        inside += [(REPLAY_PAGE, "再生"), (LIVE_PAGE, "ライブ")]
+    repo_url = f"https://github.com/{repo}"
+    outside = [(f"{repo_url}/{GUIDE_PATH}", "参加の手順"), (RUP_URL, "RUP (プロトコル)"), (repo_url, "GitHub")]
+    links = [
+        f'<a href="{escape(href)}"{" aria-current=page" if href == current else ""}>{label}</a>' for href, label in inside
+    ] + [f'<a href="{escape(href)}" {EXTERNAL}>{escape(label)}</a>' for href, label in outside]
+    return f'<nav aria-label="ページの一覧">{"".join(links)}</nav>'
+
+
+QR_DIALOG = """<dialog class="qr-dialog" id="qr-dialog" aria-labelledby="qr-title">
+<form method="dialog">
+<h3 id="qr-title">このページの QR コード</h3>
+<img id="qr-image" alt="このページの URL の QR コード" width="240" height="240">
+<p class="note qr-url" id="qr-url"></p>
+<div class="qr-dialog-buttons"><button value="close" autofocus>閉じる</button></div>
+</form>
+</dialog>
+"""
+
+
 def page(title: str, current: str, body: str, repo: str, live: bool = False) -> str:
-    """live なら、ナビにライブのページへのリンクを足す (Pages に live/action.html を置くとき)。"""
-    nav = [("index.html", "成績"), ("history.html", "履歴"), *([(LIVE_PAGE, "ライブ")] if live else [])]
-    links = "".join(
-        f'<a href="{href}"{" aria-current=page" if href == current else ""}>{label}</a>' for href, label in nav
+    """live なら、再生とライブのページへのリンクと、ヘッダーの右端の「QR」を出す (Pages に live/ を置くとき)。"""
+    nav = header_nav(current, repo, live)
+    qr_button = (
+        '<button type="button" class="qr-button" id="qr-open" aria-haspopup="dialog" '
+        'title="このページの QR コードを出す">QR</button>'
+        if live
+        else ""
     )
-    repo_url = escape(f"https://github.com/{repo}")
+    qr_script = f'<script type="module" src="{SITE_HEADER_SCRIPT}"></script>\n' if live else ""
     return f"""<!doctype html>
 <html lang="ja">
 <head>
@@ -449,13 +482,16 @@ def page(title: str, current: str, body: str, repo: str, live: bool = False) -> 
 <title>{escape(title)} | {SITE_TITLE}</title>
 <link rel="stylesheet" href="style.css">
 <script src="replay.js" defer></script>
-</head>
+{qr_script}</head>
 <body>
 <header>
 <div class="wrap">
 <p class="eyebrow">Verilog で書いたリバーシの CPU のリーグ</p>
+<div class="head-row">
 <h1><a href="index.html">{SITE_TITLE}</a></h1>
-<nav>{links}<a href="{repo_url}">リポジトリ</a></nav>
+{qr_button}
+</div>
+{nav}
 </div>
 </header>
 <main class="wrap">
@@ -465,7 +501,7 @@ def page(title: str, current: str, body: str, repo: str, live: bool = False) -> 
 <p>合法手と勝敗は審判が判定する。考える時間はクロック数で数えるので、同じ投稿なら結果は毎回同じになる。
 「オセロ」は株式会社メガハウスの登録商標。このリーグでは一般名詞の「リバーシ」を使う。</p>
 </footer>
-</body>
+{QR_DIALOG if live else ""}</body>
 </html>
 """
 

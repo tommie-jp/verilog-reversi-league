@@ -361,6 +361,31 @@ class RenderTest(unittest.TestCase):
             self.assertNotIn("live/action.html", (out / "index.html").read_text(encoding="utf-8"))
             self.assertFalse((out / "live").exists())
 
+    def test_pages_header_has_the_qr_button_and_the_same_links_as_the_live_pages(self) -> None:
+        for render in (render_index, render_history):
+            page = render(history(), REPO, replay=True)
+            self.assertIn('id="qr-open"', page)
+            self.assertIn('<dialog class="qr-dialog" id="qr-dialog"', page)
+            self.assertIn('<script type="module" src="live/assets/site-header.js"></script>', page)
+            nav = page[page.index('<nav aria-label="ページの一覧">') : page.index("</nav>")]
+            labels = ["成績", "履歴", "再生", "ライブ", "参加の手順", "RUP (プロトコル)", "GitHub"]
+            positions = [nav.index(f">{label}</a>") for label in labels]
+            self.assertEqual(positions, sorted(positions))  # 再生とライブのページと同じ並び
+            self.assertIn(f'<a href="https://github.com/{REPO}" target="_blank" rel="noopener noreferrer">GitHub</a>', nav)
+            self.assertIn('href="https://github.com/tommie-jp/reversi-uart-protocol"', nav)
+
+    def test_current_page_is_marked_in_the_nav(self) -> None:
+        self.assertIn('<a href="index.html" aria-current=page>成績</a>', render_index(history(), REPO, replay=True))
+        self.assertIn('<a href="history.html" aria-current=page>履歴</a>', render_history(history(), REPO, replay=True))
+
+    def test_preview_has_no_qr_and_no_links_to_the_live_pages(self) -> None:
+        # 手元の preview には live/ が無いので、QR と再生・ライブのリンクを出さない
+        page = render_index(history(), REPO)
+        self.assertNotIn('id="qr-open"', page)
+        self.assertNotIn("site-header.js", page)
+        self.assertNotIn("live/replay.html", page)
+        self.assertIn(">GitHub</a>", page)  # リポジトリの外のリンクは出す
+
     def test_write_site_makes_all_files(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "site"

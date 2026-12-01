@@ -4,7 +4,9 @@
 //   npm run build:page dist/ にページを作る。サーバー (server/main.ts) はこれを配る
 // ページは 3 つ。index.html は手元の対局のライブ。replay.html (順位表の局の再生) と
 // action.html (CI で打っている順位表のライブ) は、Pages の live/ に置く。
-// Pages はサブパス (/verilog-reversi-league/live/) で配るので、部品へのリンクは相対 (base: "./") にする
+// Pages はサブパス (/verilog-reversi-league/live/) で配るので、部品へのリンクは相対 (base: "./") にする。
+// もう 1 つの入口 src/siteHeader.ts は、順位表のサイト (成績・履歴のページ) のヘッダーの「QR」を動かす。
+// サイトのページは Vite を通さずに Python (league/site.py) が作るので、名前を決めて assets/site-header.js に出す
 import path from "node:path";
 import { defineConfig } from "vite";
 
@@ -29,6 +31,10 @@ export default defineConfig({
         index: path.resolve(import.meta.dirname, "index.html"),
         replay: path.resolve(import.meta.dirname, "replay.html"),
         action: path.resolve(import.meta.dirname, "action.html"),
+        "site-header": path.resolve(import.meta.dirname, "src", "siteHeader.ts"),
+      },
+      output: {
+        entryFileNames: (chunk) => (chunk.name === "site-header" ? "assets/site-header.js" : "assets/[name]-[hash].js"),
       },
     },
   },
