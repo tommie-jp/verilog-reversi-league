@@ -9,20 +9,27 @@
 
 ふだんは `scripts/battle.sh` が、ページを作ってサーバーを立てる。ここで直接さわるのは、ページを直すときだけ。
 
+もう 1 つのページ `replay.html` は、CI の順位表で打った局を、同じ盤・優勢ゲージ・持ち時間の棒・音で再生する。
+順位表のワークフロー (`league.yml`) が Vite で作り、Pages の `live/replay.html` に置く (サーバーは要らない)。
+同じ Pages の `history.json` を読み、棋譜と手ごとの考えた時間から進み具合の行を作り直して、打ったときの間合いで流す。
+URL の `?round=<commit の頭 7 文字>` で回を、`&game=<番号>` で 1 局を選ぶ。等速・4 倍・16 倍で流し、止められる。
+成績と履歴のページの「▶ 全局を盤で再生する」と、対局の一覧の「▶」から開く。
+
 ## 作り
 
 | 置き場所 | 中身 |
 | --- | --- |
-| `index.html` | ページ。Vite の入口 |
+| `index.html` | 手元の対局のライブのページ。Vite の入口 |
+| `replay.html` | 順位表の局を再生するページ。Vite のもう 1 つの入口。`src/replayMain.ts` が動かし、`src/replayClock.ts` が再生の時計 (止める・速さ) |
 | `src/` | ブラウザの側 (TypeScript)。`main.ts` が WebSocket でつなぎ、`view.ts` が描き、`sound.ts` が鳴らし、`control.ts` が打ち直しを頼む。`soundPlan.ts` が鳴らす音を決め、`menu.ts` がメニューを閉じる |
 | `src/links.ts` | CPU の名前を GitHub のページへのリンクにする (ID はプロフィール、CPU 名は `entries/` の置き場所、参考の相手はそのプログラム) |
 | `src/assets/` | 声のファイル (`<start か end>-<声>.wav`)。`scripts/make-voice.sh` で作る |
 | `src/style.css` | このページの見た目。順位表のサイトの見た目 (`../league/site.css`) に足す |
 | `server/` | Node のサーバー (TypeScript のまま実行する)。`dist/` を配り、`/ws` (WebSocket) と `/api/restart` (打ち直し) を持つ。`host.ts` が PC の情報を集める |
-| `shared/` | サーバーとブラウザの両方が使う型 (`progress.ts`) と版 (`appVersion.ts`) |
+| `shared/` | サーバーとブラウザの両方が使う型 (`progress.ts`)・版 (`appVersion.ts`)・進み具合の行から局ごとの様子を作る所 (`progressCore.ts`)・履歴の棋譜から進み具合の行を作り直す所 (`replayEvents.ts`) |
 | `scripts/version-up.ts` | 版の最後の数字を 1 つ上げる |
 | `scripts/make-voice.sh` | 声のファイルを作り直す (VOICEVOX のエンジンを Docker で立てる) |
-| `test/` | サーバーの試験と、鳴らす音を決める所の試験 (`node --test`) |
+| `test/` | サーバーの試験と、鳴らす音を決める所・再生の決まりの試験 (`node --test`) |
 
 盤の決まりは、順位表のサイトの棋譜の再生と同じ `../league/replay.js` を使う。
 

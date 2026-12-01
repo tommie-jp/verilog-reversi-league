@@ -235,6 +235,36 @@ class RenderTest(unittest.TestCase):
         self.assertIn("alice/a", text)
         self.assertIn("順位表", text)
 
+    @staticmethod
+    def with_moves() -> dict:
+        from tests.helpers import first_legal_game
+
+        results = copy.deepcopy(RESULTS)
+        results["version"] = 2
+        results["games"] = [first_legal_game(g["black"], g["white"]) for g in RESULTS["games"]]
+        return results
+
+    def test_replay_links_go_to_the_round_and_each_game(self) -> None:
+        page = render_index(add_round(empty_history(), make_round(SHA, DATE, self.with_moves())), REPO, replay=True)
+        self.assertIn(f'href="live/replay.html?round={SHA[:7]}"', page)
+        self.assertIn(f'href="live/replay.html?round={SHA[:7]}&amp;game=1"', page)
+        self.assertIn("<th>再生</th>", page)
+
+    def test_history_has_replay_links_only_for_rounds_with_moves(self) -> None:
+        # 棋譜を記録していない古い回 (version 1) は再生できないので、リンクを付けない
+        newer = add_round(empty_history(), make_round(SHA, DATE, self.with_moves()))
+        older = make_round("d" * 40, "2026-11-29T00:00:00Z", RESULTS)
+        page = render_history(add_round(newer, older), REPO, replay=True)
+        self.assertIn(f"live/replay.html?round={SHA[:7]}&amp;game=1", page)
+        self.assertNotIn("live/replay.html?round=ddddddd", page)
+
+    def test_no_replay_links_unless_asked(self) -> None:
+        # 手元の preview には再生のページが無いので、リンクを付けない
+        results = self.with_moves()
+        one = add_round(empty_history(), make_round(SHA, DATE, results))
+        self.assertNotIn("live/replay.html", render_index(one, REPO))
+        self.assertNotIn("live/replay.html", render_history(one, REPO))
+
     def test_write_site_makes_all_files(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "site"

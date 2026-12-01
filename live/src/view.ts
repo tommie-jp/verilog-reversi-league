@@ -33,6 +33,13 @@ interface Clock {
 
 // 刻々と書き直す持ち時間の棒
 let clocks: Clock[] = [];
+// いまの時刻 (ミリ秒)。再生のページは、一時停止の間は止めた時刻を返すものに差し替える
+let nowMs: () => number = () => Date.now();
+
+/** 表示に使う時刻を差し替える (再生のページの一時停止用)。 */
+export function setNow(source: () => number): void {
+  nowMs = source;
+}
 // 局ごとの、前に描いた優勢ゲージの黒の割合 (0〜1)。新しい割合へ動かすのに使う
 const previousShares = new Map<string, number>();
 // 局ごとの、前に描いた手数。手が進んだときだけ、裏返すアニメを動かす (1 秒・30 秒ごとの書き直しでは動かさない)
@@ -51,7 +58,7 @@ export const SECONDS_DISPLAY_LIMIT = 60;
 /** 推定終了時刻を「20:29 (あと 3 分)」の形にする。残りが 1 分を切ったら「あと 42 秒」と秒で出す。 */
 function endLabel(end: number | null): string {
   if (end === null) return NO_VALUE;
-  const left = Math.max(0, end - Date.now() / 1000);
+  const left = Math.max(0, end - nowMs() / 1000);
   const time = new Date(end * 1000).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" });
   if (left < SECONDS_DISPLAY_LIMIT) return `${time} (あと ${Math.floor(left)} 秒)`;
   return `${time} (あと ${Math.round(left / 60)} 分)`;
@@ -59,7 +66,7 @@ function endLabel(end: number | null): string {
 
 /** 残りが 1 分を切った推定終了時刻があるか (あれば、1 秒ごとに書き直す)。 */
 export function hasSecondsCountdown(games: readonly GameSnapshot[]): boolean {
-  const now = Date.now() / 1000;
+  const now = nowMs() / 1000;
   return games.some((game) => game.state === "playing" && game.estimatedEnd !== null && game.estimatedEnd - now < SECONDS_DISPLAY_LIMIT);
 }
 
@@ -114,9 +121,9 @@ function clockNode(game: GameSnapshot, settings: Settings): HTMLElement | null {
 
 /** 持ち時間の棒を、いまの時刻で書き直す。requestAnimationFrame で毎フレーム呼ぶ。 */
 export function tickClocks(): void {
-  const nowMs = Date.now();
+  const now = nowMs();
   for (const clock of clocks) {
-    const left = Math.max(0, clock.total - usedSeconds(clock.game, nowMs));
+    const left = Math.max(0, clock.total - usedSeconds(clock.game, now));
     const ratio = left / clock.total;
     clock.fill.style.width = `${(ratio * 100).toFixed(2)}%`;
     clock.fill.classList.toggle("is-low", ratio <= LOW_RATIO && ratio > CRITICAL_RATIO);

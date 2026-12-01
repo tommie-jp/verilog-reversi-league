@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>対局の再生 | Verilog Reversi League</title>
+    <script type="module" src="/src/replayMain.ts"></script>
+  </head>
+  <body>
+    <main class="wrap">
+      <div class="live-head">
+        <details class="live-menu" id="live-menu">
+          <summary aria-label="メニュー" title="メニュー">☰</summary>
+          <div class="live-menu-panel">
+            <div class="live-volume">
+              <label class="live-menu-title" for="live-volume">音量 <output id="live-volume-value" for="live-volume">100%</output></label>
+              <input type="range" id="live-volume" min="0" max="100" step="5" value="100" />
+            </div>
+            <div id="live-sound-choices">
+              <p class="live-menu-title">声</p>
+              <label>開始の音 <select name="sound-start"></select></label>
+              <label>終了の音 <select name="sound-end"></select></label>
+            </div>
+            <p class="note">局が始まるときと終わるときの音。「音を出す」を押してあるときに鳴る。</p>
+            <p class="note" id="live-sound-status" role="status"></p>
+            <p class="note">
+              声のクレジット:
+              <a href="https://voicevox.hiroshiba.jp/product/zundamon/" target="_blank" rel="noopener noreferrer">VOICEVOX:ずんだもん</a>、<a href="https://voicevox.hiroshiba.jp/product/shikoku_metan/" target="_blank" rel="noopener noreferrer">VOICEVOX:四国めたん</a>、<a href="https://voicevox.hiroshiba.jp/product/amehare_hau/" target="_blank" rel="noopener noreferrer">VOICEVOX:雨晴はう</a>
+            </p>
+          </div>
+        </details>
+        <h1 class="live-title"><a href="../index.html">Verilog Reversi League</a><span class="live-local">（対局の再生）</span></h1>
+      </div>
+      <nav><a href="../index.html">成績</a><a href="../history.html">履歴</a></nav>
+      <h2>対局の再生 <span class="live-version" id="live-version"></span></h2>
+      <p class="meta" id="replay-round">履歴を読んでいるところ</p>
+      <p class="note">
+        CI の順位表で打った局を、棋譜と手ごとの考えた時間から再生する (等速なら、CI で打ったときと同じ間合い)。
+        参考の相手の手は時間を数えないので、1 手 0.7 秒で進める。
+      </p>
+      <!-- 操作の行は、長さで行数の変わるまとめの行より上に置く (押す前にボタンの位置がずれないように) -->
+      <form class="live-control replay-control" id="replay-control">
+        <button type="button" id="replay-play">❚❚ 一時停止</button>
+        <label>速さ <select id="replay-speed"></select></label>
+        <button type="button" id="replay-restart">最初から</button>
+        <button type="button" class="live-sound" id="live-sound" aria-pressed="false">🔇 音を出す</button>
+        <a id="replay-all" href="replay.html" hidden>全局を再生する</a>
+      </form>
+      <p class="meta" id="live-summary"></p>
+      <div class="live-grid" id="live-grid-root"></div>
+    </main>
+  </body>
+</html>

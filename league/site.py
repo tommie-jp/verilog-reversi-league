@@ -9,6 +9,7 @@
     .nojekyll      Pages に Jekyll を通させない
 
 結果の中の名前や detail は信用しない入力から来るので、HTML に出すときは必ず escape する。
+build では、各回と各局に、盤で再生するページ (live/replay.html。live/ の Vite で作り、league.yml が置く) へのリンクを付ける。
 build では、結果が main の entries/ どおりの総当たりかを league.audit で確かめてから履歴に足す。
 --summary を付けると、同じ順位表を Markdown にしてそのファイルに足す (Actions の Job summary 用)。
 
@@ -47,6 +48,8 @@ STYLE_PATH = Path(__file__).with_name("site.css")
 REPLAY_PATH = Path(__file__).with_name("replay.js")
 REPO_PATTERN = re.compile(r"[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}", re.ASCII)
 SHORT_SHA = 7
+# 対局を盤で再生するページ (live/replay.html)。league.yml が、Vite で作って Pages の live/ に置く
+REPLAY_PAGE = "live/replay.html"
 
 Results = dict[str, Any]
 Record = dict[str, int]
@@ -297,8 +300,25 @@ def kifu_cell(game: dict[str, Any]) -> str:
     )
 
 
-def games_section(results: Results, repo: str, title: str = "対局の一覧") -> str:
+def can_replay(results: Results) -> bool:
+    """盤で再生できる回か。再生には棋譜 (moves、version 2 から) が要る。"""
+    return results["version"] >= 2
+
+
+def replay_href(commit: str, number: int | None = None) -> str:
+    """回 (と局) を盤で再生するページへのリンク先。escape 済み。"""
+    game = "" if number is None else f"&game={number}"
+    return escape(f"{REPLAY_PAGE}?round={commit[:SHORT_SHA]}{game}")
+
+
+def games_section(results: Results, repo: str, title: str = "対局の一覧", replay_commit: str | None = None) -> str:
+    """replay_commit を渡すと、各局に、その局を盤で再生するページへのリンク (▶) を付ける。
+
+    棋譜を記録していない回 (version 1) は再生できないので、渡されてもリンクを付けない。
+    """
     kinds = results["players"]
+    if not can_replay(results):
+        replay_commit = None
     rows = []
     for number, game in enumerate(results["games"], start=1):
         reason = escape(REASON_TEXT[game["reason"]])
@@ -313,6 +333,11 @@ def games_section(results: Results, repo: str, title: str = "対局の一覧") -
                 winner_text(game, kinds, repo),
                 reason,
                 str(game["plies"]),
+                *(
+                    [f'<a href="{replay_href(replay_commit, number)}" title="この局を盤で再生する">▶</a>']
+                    if replay_commit is not None
+                    else []
+                ),
             ]
         )
     has_moves = results["version"] >= 2
@@ -322,17 +347,25 @@ def games_section(results: Results, repo: str, title: str = "対局の一覧") -
         note += "手の横の数字は、考える時間 (Tang Nano 9K の 27 MHz のクロックで数えたもの。返事を UART で送る時間は入らない)。参考の相手は測らない (—)。"
     if results["version"] >= 4:
         note += "「N 手」は、CPU が知らせた読みの深さ (何手先まで読んだか。RUP の ST d=N の行)。知らせない CPU の手には出ない。"
+    headers = ["#", "黒 (先手)", "白 (後手)", "石", "勝ち", "終わり方", "手数"]
+    if replay_commit is not None:
+        headers.append("再生")
+        note += "「▶」を押すと、その局を盤で再生する (CI で打ったときの間合いのまま)。"
     return "\n".join(
         [
             f"<h2>{escape(title)}</h2>",
             f'<p class="note">石は「黒-白」。{note if has_moves else "この回は棋譜を記録していない。"}</p>',
-            table(["#", "黒 (先手)", "白 (後手)", "石", "勝ち", "終わり方", "手数"], rows, extras=extras),
+            table(headers, rows, extras=extras),
         ]
     )
 
 
-def round_meta(item: dict[str, Any], repo: str) -> str:
-    return f'{escape(format_date(item["date"]))} · commit {commit_link(item["commit"], repo)} · {len(item["results"]["games"])} 局'
+def round_meta(item: dict[str, Any], repo: str, replay: bool = False) -> str:
+    """回の日時・commit・局の数。replay なら、全局を盤で再生するページへのリンクも付ける。"""
+    text = f'{escape(format_date(item["date"]))} · commit {commit_link(item["commit"], repo)} · {len(item["results"]["games"])} 局'
+    if replay and can_replay(item["results"]):
+        text += f' · <a href="{replay_href(item["commit"])}">▶ 全局を盤で再生する</a>'
+    return text
 
 
 # ---- ページ ----
@@ -376,23 +409,26 @@ def page(title: str, current: str, body: str, repo: str) -> str:
 EMPTY_TEXT = '<p class="empty">まだ総当たりの結果がありません。</p>'
 
 
-def render_index(history: dict[str, Any], repo: str) -> str:
+def render_index(history: dict[str, Any], repo: str, replay: bool = False) -> str:
+    """replay なら、盤で再生するページへのリンクを付ける (Pages に live/replay.html を置くとき)。"""
     if not history["rounds"]:
         return page("成績", "index.html", EMPTY_TEXT, repo)
     latest = history["rounds"][0]
     results = latest["results"]
+    replay_commit = latest["commit"] if replay else None
     body = "\n".join(
         [
-            f'<p class="meta">最新の総当たり: {round_meta(latest, repo)}</p>',
+            f'<p class="meta">最新の総当たり: {round_meta(latest, repo, replay)}</p>',
             "<section>" + standings_section(results, repo) + "</section>",
             "<section>" + matrix_section(results, repo) + "</section>",
-            "<section>" + games_section(results, repo) + "</section>",
+            "<section>" + games_section(results, repo, replay_commit=replay_commit) + "</section>",
         ]
     )
     return page("成績", "index.html", body, repo)
 
 
-def render_history(history: dict[str, Any], repo: str) -> str:
+def render_history(history: dict[str, Any], repo: str, replay: bool = False) -> str:
+    """replay なら、盤で再生するページへのリンクを付ける (Pages に live/replay.html を置くとき)。"""
     if not history["rounds"]:
         return page("履歴", "history.html", EMPTY_TEXT, repo)
     parts = [
@@ -404,17 +440,18 @@ def render_history(history: dict[str, Any], repo: str) -> str:
         top = ranking(results)
         leader = f' · 1 位 {escape(top[0]["name"])}' if top else ""
         parts.append(
-            f'<details{" open" if i == 0 else ""}><summary>{round_meta(item, repo)}{leader}</summary>'
+            f'<details{" open" if i == 0 else ""}><summary>{round_meta(item, repo, replay)}{leader}</summary>'
             f"<section>{standings_section(results, repo)}</section>"
-            f"<section>{games_section(results, repo)}</section></details>"
+            f"<section>{games_section(results, repo, replay_commit=item['commit'] if replay else None)}</section></details>"
         )
     return page("履歴", "history.html", "\n".join(parts), repo)
 
 
-def write_site(history: dict[str, Any], repo: str, out: Path) -> None:
+def write_site(history: dict[str, Any], repo: str, out: Path, replay: bool = False) -> None:
+    """replay なら、盤で再生するページへのリンクを付ける。再生のページ (live/) は、呼ぶ側が out に置く。"""
     out.mkdir(parents=True, exist_ok=True)
-    (out / "index.html").write_text(render_index(history, repo), encoding="utf-8")
-    (out / "history.html").write_text(render_history(history, repo), encoding="utf-8")
+    (out / "index.html").write_text(render_index(history, repo, replay), encoding="utf-8")
+    (out / "history.html").write_text(render_history(history, repo, replay), encoding="utf-8")
     (out / "history.json").write_text(json.dumps(history, ensure_ascii=False) + "\n", encoding="utf-8")
     (out / "style.css").write_text(STYLE_PATH.read_text(encoding="utf-8"), encoding="utf-8")
     (out / "replay.js").write_text(REPLAY_PATH.read_text(encoding="utf-8"), encoding="utf-8")
@@ -501,7 +538,8 @@ def main(argv: list[str]) -> int:
     except (ResultsError, AuditError, HistoryError) as error:
         print(f"エラー: {error}", file=sys.stderr)
         return 1
-    write_site(history, args.repo, args.out)
+    # 盤で再生するページは、Pages に出すとき (build) だけ league.yml が置く。手元の preview には無い
+    write_site(history, args.repo, args.out, replay=args.command == "build")
     if args.summary:
         with args.summary.open("a", encoding="utf-8") as summary:
             summary.write(render_summary(history["rounds"][0], args.repo))

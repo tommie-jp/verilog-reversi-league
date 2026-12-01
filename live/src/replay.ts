@@ -14,6 +14,7 @@ interface ReversiReplay {
   readonly BLACK: number;
   readonly WHITE: number;
   replay(moves: readonly string[]): ReplayState[];
+  count(board: readonly number[]): { black: number; white: number };
 }
 
 function load(): ReversiReplay {
@@ -25,3 +26,8 @@ function load(): ReversiReplay {
 }
 
 export const rules = load();
+
+/** 手ごとの、打ったあとの石の数 (shared/replayEvents.ts の DiscCounter)。合法でない手から先は返さない。 */
+export function discCounts(moves: readonly string[]): { black: number; white: number }[] {
+  return rules.replay(moves).slice(1).map((state) => rules.count(state.board));
+}

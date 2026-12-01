@@ -9,7 +9,9 @@
 #
 # main に入った投稿も、参加者が書いた信用しないコードとして扱う。
 # - play: 投稿を動かす。権限は contents: read だけで、secret も渡さない。
-# - site: 投稿は動かさない。play の成果物を検証してからページにし、Pages に出す。
+# - page: 対局を盤で再生するページ (live/replay.html) を Vite で作る。投稿は動かさない。権限は contents: read だけ。
+#         npm の道具はここでだけ動かし、Pages に書けるジョブ (site) には入れない。play より先に動かす。
+# - site: 投稿は動かさない。play の成果物を検証してからページにし、page の成果物を live/ に置いて、Pages に出す。
 # 履歴は、前回 Pages に出した history.json を取ってきて、検証してから 1 回分を足す。
 name: league
 
@@ -33,6 +35,10 @@ concurrency:
 
 jobs:
   play:
+    # 再生のページ (page) の成果物を先に上げさせる。play は参加者のコードを動かすので、
+    # 同じ名前 (live-page) の成果物を先に上げて、Pages に出す JavaScript を差し替えられないようにする
+    # (成果物の名前は 1 回の実行の中で 1 つだけなので、後から上げようとしても失敗する)
+    needs: page
     runs-on: ubuntu-26.04
     # CPU の設定のまま (think_seconds=cpu) で、1 手に最大 10 秒考える CPU (シミュレーションの実時間で 1 局 7 分ほど) が
     # 何局も打てる長さにする
@@ -89,8 +95,36 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+  page:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      # 版は上げない (build:page)。上げるのは、ページを直してコミットするとき (npm run build)
+      - name: 再生のページを作る
+        working-directory: live
+        run: |
+          npm ci --no-fund --no-audit
+          npm run build:page
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: live-page
+          path: live/dist/
+          retention-days: 7
+          if-no-files-found: error
+
   site:
-    needs: play
+    needs: [page, play]
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
@@ -137,12 +171,22 @@ jobs:
             *) echo "前回の履歴を取れない (HTTP $code): $url" >&2; exit 1 ;;
           esac
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: live-page
+          path: live-page
+
       - name: 結果を確かめてページにする
         run: |
           python3 -m league.site build \
             --results untrusted/results.json --previous previous.json \
             --commit "$GITHUB_SHA" --date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             --repo "$GITHUB_REPOSITORY" --out site --summary "$GITHUB_STEP_SUMMARY"
+          # 盤で再生するページ。手元のライブのページ (index.html) は Pages では動かないので置かない
+          test -f live-page/replay.html
+          mkdir -p site/live
+          cp live-page/replay.html site/live/
+          cp -r live-page/assets site/live/
 
       # 成果物の名前に試行の番号を付ける。失敗したデプロイを re-run したとき、
       # 前の試行の成果物と同じ名前になって deploy-pages が止まるのを防ぐ
