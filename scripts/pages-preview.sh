@@ -44,7 +44,9 @@ while getopts "p:tH:nh" opt; do
 done
 shift $((OPTIND - 1))
 (($# == 0)) || usage
-[[ "$port" =~ ^[0-9]{2,5}$ ]] && ((port >= 1024 && port <= 65535)) || die "ポートは 1024〜65535 の数で: $port"
+if ! [[ "$port" =~ ^[0-9]{4,5}$ ]] || ((port < 1024 || port > 65535)); then
+    die "ポートは 1024〜65535 の数で: $port"
+fi
 [[ -z "$history_file" || -f "$history_file" ]] || die "履歴のファイルがありません: $history_file"
 [[ -n "$history_file" ]] && history_file=$(realpath "$history_file")
 
