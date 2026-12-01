@@ -130,3 +130,14 @@
 .live-volume input[type="range"] { width: 100%; margin: 0; accent-color: #2e9d5b; }
 .live-volume output { font-weight: 400; font-variant-numeric: tabular-nums; }
 .live-menu-panel .note:empty { display: none; }
+
+/* ライブのページの対戦表 (src/liveMatrix.ts)。黄色の札は対局中の局の石の数。地の色によらず読めるよう、札の色は固定 */
+.live-matrix { margin: 0 0 1.5rem; }
+.live-matrix:empty { display: none; }
+.live-matrix h3 { margin: 0 0 0.5rem; }
+.live-matrix td { white-space: nowrap; }
+.live-matrix td > * + * { margin-left: 4px; }
+.live-discs {
+  display: inline-block; padding: 1px 6px; border-radius: 4px;
+  background: #ffd84d; color: #222; font-weight: 700; font-variant-numeric: tabular-nums; font-size: 0.85rem;
+}

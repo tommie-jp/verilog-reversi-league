@@ -22,6 +22,8 @@ URL の `?round=<commit の頭 7 文字>` で回を、`&game=<番号>` で 1 局
 サーバーは、環境変数 `LIVE_ALLOWED_ORIGIN` に書いたオリジン (Pages) からの WebSocket だけを、手元のほかに受ける。
 トンネルの先は参加者のコードを動かすジョブなので、届いた中身は形を確かめ (`shared/liveAction.ts`)、文字としてだけ描く。
 目安の表示で、正式な結果は成績のページに出る。対局していなければ、そう知らせて再生のページへ案内する。
+盤の上には、成績のページと同じ並びの対戦表を出す (`shared/liveMatrix.ts` が組み立て、`src/liveMatrix.ts` が描く)。
+打ち終わった組は「勝-敗-分」、打っている最中の局は黒と白の石の数を黄色の札で出し、手が進むたびに書き換える。
 
 ## 作り
 
@@ -35,7 +37,7 @@ URL の `?round=<commit の頭 7 文字>` で回を、`&game=<番号>` で 1 局
 | `src/assets/` | 声のファイル (`<start か end>-<声>.wav`)。`scripts/make-voice.sh` で作る |
 | `src/style.css` | このページの見た目。順位表のサイトの見た目 (`../league/site.css`) に足す |
 | `server/` | Node のサーバー (TypeScript のまま実行する)。`dist/` を配り、`/ws` (WebSocket) と `/api/restart` (打ち直し) を持つ。`host.ts` が PC の情報を集める |
-| `shared/` | サーバーとブラウザの両方が使う型 (`progress.ts`)・版 (`appVersion.ts`)・進み具合の行から局ごとの様子を作る所 (`progressCore.ts`)・履歴の棋譜から進み具合の行を作り直す所 (`replayEvents.ts`)・ライブのページに届く中身を確かめる所 (`liveAction.ts`) |
+| `shared/` | サーバーとブラウザの両方が使う型 (`progress.ts`)・版 (`appVersion.ts`)・進み具合の行から局ごとの様子を作る所 (`progressCore.ts`)・履歴の棋譜から進み具合の行を作り直す所 (`replayEvents.ts`)・ライブのページに届く中身を確かめる所 (`liveAction.ts`)・ライブのページの対戦表を組み立てる所 (`liveMatrix.ts`) |
 | `scripts/version-up.ts` | 版の最後の数字を 1 つ上げる |
 | `scripts/make-voice.sh` | 声のファイルを作り直す (VOICEVOX のエンジンを Docker で立てる) |
 | `test/` | サーバーの試験と、鳴らす音を決める所・再生の決まりの試験 (`node --test`) |

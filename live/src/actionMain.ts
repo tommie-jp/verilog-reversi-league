@@ -14,6 +14,7 @@ import { parseCurrent, parseLiveMessage, type LiveTarget } from "../shared/liveA
 import type { GameSnapshot, Settings } from "../shared/progress.ts";
 import { byId } from "./dom.ts";
 import { hostText } from "./hostText.ts";
+import { renderMatrix } from "./liveMatrix.ts";
 import { REPO_URL } from "./links.ts";
 import { setUpMenu } from "./menu.ts";
 import { setUpQr } from "./qr.ts";
@@ -37,6 +38,7 @@ const summary = byId<HTMLElement>("live-summary");
 const status = byId<HTMLElement>("live-status");
 const hostLine = byId<HTMLElement>("live-host");
 const runLine = byId<HTMLElement>("action-run");
+const matrixRoot = byId<HTMLElement>("live-matrix");
 
 let target: LiveTarget | null = null;
 // current.json を 1 回でも読めたか (読めるまでは「確かめているところ」のまま)
@@ -60,6 +62,7 @@ function link(href: string, text: string, external = false): HTMLAnchorElement {
 
 function draw(): void {
   render(grid, summary, games, settings);
+  renderMatrix(matrixRoot, games);
 }
 
 function showIdle(): void {
@@ -72,6 +75,7 @@ function showIdle(): void {
   hostLine.textContent = "";
   summary.textContent = "";
   grid.replaceChildren();
+  matrixRoot.replaceChildren();
   games = [];
 }
 
