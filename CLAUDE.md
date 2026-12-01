@@ -17,7 +17,8 @@ Verilog で書いたリバーシの CPU どうしを、GitHub Actions の中の�
   もう 1 つのページ `replay.html` は、順位表の局を盤で再生する (`league.yml` が作って Pages の `live/` に置く)。
   `action.html` は、CI で打っている順位表のライブ (対局のジョブのサーバーへ、トンネルごしに WebSocket でつなぐ)。
   `npm run dev` (ページだけ)・`npm run build` (版を上げてから作る)・`npm run build:page` (版を上げずに作る)・`npm test`・`npm run typecheck`。
-  版は `shared/appVersion.ts` (0.0.1 から)。ページを直して出すときは `npm run build` で最後の数字を 1 つ上げる
+  版は `shared/appVersion.ts` (0.0.1 から)。ページを直して出すときは `npm run build` で最後の数字を 1 つ上げる。
+  Pages と同じページを手元で作って配るのは `scripts/pages-preview.sh` (`-t` で cloudflared のトンネルにも出し、実機で試す)
 - `docker/` — CI と同じ版の道具 (Ubuntu 26.04 の apt) を入れる Dockerfile。`scripts/in-ci-env.sh` が使う
 - `harness/` — Verilator のテストベンチ。標準入出力の RUP の行と、DUT の UART のビットをつなぐ
 - `examples/NN-名前/` — 見本の CPU
@@ -28,7 +29,8 @@ Verilog で書いたリバーシの CPU どうしを、GitHub Actions の中の�
 - `tests/` — 試験。`python3 -m unittest discover -s tests -t .`・`node --test tests/js/*.test.js`・`tests/scripts-test.sh`。
   進み具合のページの試験と型の検査は、`live/` で `npm ci && npm test && npm run typecheck`
 - `.github/workflows/` — `lint.yml` (markdownlint・shellcheck・試験)、`battle.yml` (対戦、読み取り専用。検査は毎回、対局は PR に `battle` のラベルが付いたときだけ)、
-  `league.yml` (順位表の総当たり。手動の実行だけ)、`publish.yml` (結果を PR にコメント)。
+  `league.yml` (順位表の総当たり。手動の実行だけ)、`pages.yml` (総当たりを打たずに、前回の履歴のままページだけを出し直す。
+  `live/`・`league/` を main に push したときと手動)、`publish.yml` (結果を PR にコメント)。
   `.github/CODEOWNERS` で `entries/` 以外の変更は管理者のレビューを必須にする
 - `_del/` — 削除予定ファイルの一時置き場 (コミット対象外)
 

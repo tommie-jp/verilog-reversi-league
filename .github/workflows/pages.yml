@@ -1,0 +1,153 @@
+# ページだけを出し直す CI。総当たりは打たず、前回 Pages に出した履歴のまま、成績・履歴・再生・ライブのページを
+# いまの main の作りで作り直して、GitHub Pages に出す (1〜2 分)。
+# ページの作り (live/・league/) を直して main に push したら、順位表を動かさなくても実機で試せるようにする。
+# 手で動かす: gh workflow run pages.yml
+#
+# 投稿 (参加者のコード) は動かさない。
+# - page: 再生とライブのページを Vite で作る。npm の道具はここでだけ動かす。権限は contents: read だけ。
+# - site: 前回の履歴からページを作り直し、page の成果物を live/ に置いて、Pages に出す。
+#
+# 順位表 (league.yml) と同じ待ち行列には入れない。待っている実行は 1 つしか残らないので、待っている順位表を
+# 取り消してしまう。代わりに、順位表が打っている最中なら、終わるまで待ってから出す
+# (打っている最中に出すと、ライブの場所 live/current.json を「対局していない」に戻してしまう)。
+name: pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "live/**"
+      - "league/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions: {}
+
+# 続けて push したら、新しいほうだけを出す
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  page:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      # 版は上げない (build:page)。上げるのは、ページを直してコミットするとき (npm run build)
+      - name: 再生とライブのページを作る
+        working-directory: live
+        run: |
+          npm ci --no-fund --no-audit
+          npm run build:page
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: live-page
+          path: live/dist/
+          retention-days: 1
+          if-no-files-found: error
+
+  site:
+    needs: page
+    runs-on: ubuntu-26.04
+    # 順位表が打ち終わるのを待つ分 (最大 3 時間) を含める
+    timeout-minutes: 200
+    permissions:
+      contents: read
+      actions: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy_first.outputs.page_url || steps.deploy_retry.outputs.page_url }}
+    env:
+      OWNER: ${{ github.repository_owner }}
+      REPO_NAME: ${{ github.event.repository.name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: 順位表が打ち終わるまで待つ
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for _ in $(seq 180); do
+            running=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/league.yml/runs?status=in_progress&per_page=1" \
+              --jq '.total_count')
+            [[ "$running" == 0 ]] && exit 0
+            echo "順位表が打っている最中なので、1 分待つ"
+            sleep 60
+          done
+          echo "::error::順位表が 3 時間たっても終わらないので、出さずにやめる"
+          exit 1
+
+      # CDN が古い history.json を返さないよう、URL に実行の番号を付け、no-cache を頼む
+      - name: 前回の履歴を取ってくる
+        run: |
+          url="https://${OWNER,,}.github.io/${REPO_NAME}/history.json"
+          code=$(curl -sS -L --proto '=https' --max-redirs 3 --max-time 60 --max-filesize 20000000 \
+            -H 'Cache-Control: no-cache' -o previous.json -w '%{http_code}' "$url?run=$GITHUB_RUN_ID-pages" || echo 000)
+          if [[ "$code" != 200 ]]; then
+            echo "::error::前回の履歴を取れない (HTTP $code)。履歴が無いうちは、順位表 (league.yml) で出す"
+            exit 1
+          fi
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: live-page
+          path: live-page
+
+      - name: ページを作り直す
+        run: |
+          python3 -m league.site rebuild --previous previous.json --repo "$GITHUB_REPOSITORY" --out site
+          test -f live-page/replay.html && test -f live-page/action.html
+          cp live-page/replay.html live-page/action.html site/live/
+          cp -r live-page/assets site/live/
+
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: site
+          name: github-pages-${{ github.run_attempt }}
+
+      # 上げた直後は、成果物がまだ実行の一覧に出ていないことがあり、deploy-pages が「見つからない」で止まる。
+      # 一覧に出るまで待ってから出す (最大 2 分)
+      - name: 成果物が一覧に出るまで待つ
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT: github-pages-${{ github.run_attempt }}
+        run: |
+          for _ in $(seq 24); do
+            found=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" \
+              --jq "[.artifacts[] | select(.name == \"$ARTIFACT\")] | length" || echo 0)
+            [[ "$found" == 1 ]] && { echo "成果物が一覧に出た: $ARTIFACT"; exit 0; }
+            sleep 5
+          done
+          echo "::warning::成果物が一覧に出ないまま、出すのを試す: $ARTIFACT"
+
+      # 一覧に出ても、deploy-pages からはまだ見えないことがある。失敗したら 30 秒おいて 1 回やり直す
+      - id: deploy_first
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        continue-on-error: true
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
+
+      - name: 出し直すまで待つ
+        if: steps.deploy_first.outcome == 'failure'
+        run: sleep 30
+
+      - id: deploy_retry
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        if: steps.deploy_first.outcome == 'failure'
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
