@@ -22,6 +22,7 @@ Verilog で書いたリバーシの CPU どうしを、GitHub Actions の中の�
 これらは順位を付けない参考の相手として、強さの目安に並べる。
 
 同じソースを Tang Nano 9K に書き込めば、実機でも同じように動く。
+実機を Pico 2 とつなぐ配線の案は [docs/08-実機のFPGAとPico2をつなぐ配線.md](docs/08-実機のFPGAとPico2をつなぐ配線.md)。
 
 ## 決まり (予定)
 
