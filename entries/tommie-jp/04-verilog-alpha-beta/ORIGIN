@@ -1,0 +1,4 @@
+# この CPU の原本は次の所にある。ここは写しなので、直すときは原本を直して写し直す。
+repository: https://github.com/tommie-jp/verilog-reversi-board
+commit: 7b19f84379ab5591841a1317147b3ffdfa7247b4
+path: cpus/04-verilog-alpha-beta
